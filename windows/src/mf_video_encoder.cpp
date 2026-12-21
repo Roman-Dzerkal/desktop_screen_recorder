@@ -55,6 +55,14 @@ ErrorCode OpenErrorCode(HRESULT hr) {
   }
 }
 
+// Starts Media Foundation once for the whole process and never shuts it
+// down: the Sink Writer releases its internals asynchronously after
+// Finalize(), and an MFShutdown() per recording leaked ~24 handles each time.
+void EnsureMediaFoundationStarted() {
+  static const HRESULT result = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+  Check(result, ErrorCode::kEncoderUnavailable, "Failed to start Media Foundation");
+}
+
 // Sets the attributes shared by the input and output media types.
 HRESULT SetVideoFormat(IMFMediaType* type, const GUID& subtype, uint32_t width,
                        uint32_t height, uint32_t fps) {
@@ -71,10 +79,10 @@ HRESULT SetVideoFormat(IMFMediaType* type, const GUID& subtype, uint32_t width,
 
 }  // namespace
 
-MfVideoEncoder::MfVideoEncoder(winrt::com_ptr<ID3D11Device> device)
-    : device_(std::move(device)) {
-  Check(MFStartup(MF_VERSION, MFSTARTUP_LITE), ErrorCode::kEncoderUnavailable,
-        "Failed to start Media Foundation");
+MfVideoEncoder::MfVideoEncoder(winrt::com_ptr<ID3D11Device> device,
+                               bool allow_hardware)
+    : device_(std::move(device)), allow_hardware_(allow_hardware) {
+  EnsureMediaFoundationStarted();
   device_->GetImmediateContext(context_.put());
 }
 
@@ -82,7 +90,6 @@ MfVideoEncoder::~MfVideoEncoder() {
   // Dropping an unfinalized writer leaves an incomplete file behind.
   writer_ = nullptr;
   staging_ = nullptr;
-  MFShutdown();
 }
 
 VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
@@ -94,8 +101,9 @@ VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
                                  "Invalid video size or frame rate.");
   }
 
-  HRESULT hr = CreateWriter(config.output_path, /*hardware=*/true);
-  if (FAILED(hr) && OpenErrorCode(hr) == ErrorCode::kEncoderUnavailable) {
+  HRESULT hr = CreateWriter(config.output_path, allow_hardware_);
+  if (allow_hardware_ && FAILED(hr) &&
+      OpenErrorCode(hr) == ErrorCode::kEncoderUnavailable) {
     hr = CreateWriter(config.output_path, /*hardware=*/false);
   }
   if (FAILED(hr)) {
@@ -119,6 +127,14 @@ HRESULT MfVideoEncoder::CreateWriter(const std::wstring& path, bool hardware) {
   if (SUCCEEDED(hr)) {
     hr = attributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE,
                              MFTranscodeContainerType_MPEG4);
+  }
+  if (SUCCEEDED(hr) && hardware) {
+    // Give hardware encoders our D3D device. Without it the driver's MFT
+    // creates its own device per recording and leaked ~14 handles each time.
+    hr = EnsureDeviceManager();
+    if (SUCCEEDED(hr)) {
+      hr = attributes->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, device_manager_.get());
+    }
   }
 
   winrt::com_ptr<IMFSinkWriter> writer;
@@ -156,6 +172,16 @@ HRESULT MfVideoEncoder::CreateWriter(const std::wstring& path, bool hardware) {
   if (SUCCEEDED(hr)) hr = writer->BeginWriting();
 
   if (SUCCEEDED(hr)) writer_ = std::move(writer);
+  return hr;
+}
+
+HRESULT MfVideoEncoder::EnsureDeviceManager() {
+  if (device_manager_) return S_OK;
+  UINT reset_token = 0;
+  winrt::com_ptr<IMFDXGIDeviceManager> manager;
+  HRESULT hr = MFCreateDXGIDeviceManager(&reset_token, manager.put());
+  if (SUCCEEDED(hr)) hr = manager->ResetDevice(device_.get(), reset_token);
+  if (SUCCEEDED(hr)) device_manager_ = std::move(manager);
   return hr;
 }
 

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <unknwn.h>
 #include <d3d11.h>
+#include <mfapi.h>
 #include <mfidl.h>  // Must precede mfreadwrite.h.
 #include <mfreadwrite.h>
 
@@ -22,7 +23,9 @@ class MfVideoEncoder final : public IVideoEncoder {
  public:
   // Throws RecorderErrorException(kEncoderUnavailable) if Media Foundation
   // cannot be started.
-  explicit MfVideoEncoder(winrt::com_ptr<ID3D11Device> device);
+  // |allow_hardware| = false forces the software H.264 encoder.
+  explicit MfVideoEncoder(winrt::com_ptr<ID3D11Device> device,
+                          bool allow_hardware = true);
   ~MfVideoEncoder() override;
 
   MfVideoEncoder(const MfVideoEncoder&) = delete;
@@ -35,16 +38,19 @@ class MfVideoEncoder final : public IVideoEncoder {
 
  private:
   HRESULT CreateWriter(const std::wstring& path, bool hardware);
+  HRESULT EnsureDeviceManager();
   void EnsureStagingTexture();
 
   winrt::com_ptr<ID3D11Device> device_;
   winrt::com_ptr<ID3D11DeviceContext> context_;
   winrt::com_ptr<ID3D11Texture2D> staging_;
+  winrt::com_ptr<IMFDXGIDeviceManager> device_manager_;
   winrt::com_ptr<IMFSinkWriter> writer_;
   DWORD stream_index_ = 0;
   uint32_t width_ = 0;
   uint32_t height_ = 0;
   uint32_t fps_ = 0;
+  bool allow_hardware_;
 };
 
 }  // namespace desktop_screen_recorder

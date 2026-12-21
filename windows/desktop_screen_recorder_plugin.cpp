@@ -52,7 +52,10 @@ std::optional<int64_t> AsInteger(const EncodableValue* value) {
 void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows* registrar) {
   auto plugin = std::make_unique<DesktopScreenRecorderPlugin>(
-      std::make_unique<WindowUiDispatcher>(registrar), CreatePrimaryMonitorSession);
+      std::make_unique<WindowUiDispatcher>(registrar),
+      [factory = std::make_shared<PrimaryMonitorSessionFactory>()] {
+        return factory->Create();
+      });
   DesktopScreenRecorderPlugin* plugin_pointer = plugin.get();
 
   auto method_channel = std::make_unique<flutter::MethodChannel<EncodableValue>>(
