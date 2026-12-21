@@ -39,6 +39,7 @@ class _RecorderPageState extends State<RecorderPage> {
   bool _showCursor = true;
   bool _showBorder = true;
   VideoQuality _quality = VideoQuality.medium;
+  bool _hardwareEncoder = false;
   RecordingResult? _result;
   String? _error;
 
@@ -97,6 +98,7 @@ class _RecorderPageState extends State<RecorderPage> {
           showCursor: _showCursor,
           showBorder: _showBorder,
           quality: _quality,
+          hardwareEncoder: _hardwareEncoder,
         ),
       );
     } on RecorderException catch (e) {
@@ -210,6 +212,13 @@ class _RecorderPageState extends State<RecorderPage> {
                     subtitle: const Text('Can be hidden on Windows 11 only'),
                     value: _showBorder,
                     onChanged: _canStart ? (v) => setState(() => _showBorder = v) : null,
+                  ),
+                  SwitchListTile(
+                    key: const Key('hardwareEncoder'),
+                    title: const Text('Hardware encoder'),
+                    subtitle: const Text('Less CPU; some GPU drivers leak handles'),
+                    value: _hardwareEncoder,
+                    onChanged: _canStart ? (v) => setState(() => _hardwareEncoder = v) : null,
                   ),
                 ],
               ),

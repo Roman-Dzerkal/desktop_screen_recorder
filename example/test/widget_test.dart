@@ -56,11 +56,13 @@ void main() {
     expect(find.text('State: idle'), findsOneWidget);
 
     await tester.tap(find.text('60'));
+    await tester.ensureVisible(find.byKey(const Key('start')));
     await tester.tap(find.byKey(const Key('start')));
     await tester.pumpAndSettle();
     expect(platform.startedFps, 60);
     expect(find.text('State: recording'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('stop')));
     await tester.tap(find.byKey(const Key('stop')));
     await tester.pumpAndSettle();
     expect(find.text('State: idle'), findsOneWidget);
