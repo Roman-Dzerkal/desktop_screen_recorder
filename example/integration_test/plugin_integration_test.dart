@@ -46,6 +46,29 @@ void main() {
     expect(await recorder.getState(), RecordingState.idle);
   });
 
+  testWidgets('lists monitors and records each of them',
+      timeout: const Timeout(Duration(seconds: 60)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final monitors = await recorder.getMonitors();
+
+    expect(monitors, isNotEmpty);
+    expect(monitors.first.isPrimary, isTrue);
+    expect(monitors.where((m) => m.isPrimary), hasLength(1));
+    expect(monitors.map((m) => m.id).toSet(), hasLength(monitors.length));
+
+    for (final monitor in monitors) {
+      final path = '${directory.path}\\monitor_${monitors.indexOf(monitor)}.mp4';
+      await recorder.startRecording(RecordingOptions(outputPath: path, monitorId: monitor.id));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final result = await recorder.stopRecording();
+
+      // Sizes are rounded down to even for H.264.
+      expect(result.width, monitor.width & ~1, reason: monitor.id);
+      expect(result.height, monitor.height & ~1, reason: monitor.id);
+      expect(File(path).lengthSync(), greaterThan(0));
+    }
+  });
+
   testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();
@@ -59,6 +82,14 @@ void main() {
       recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\missing\\a.mp4')),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.invalidOutputPath)),
+    );
+    expect(await recorder.getState(), RecordingState.error);
+
+    await expectLater(
+      recorder.startRecording(
+          RecordingOptions(outputPath: '${directory.path}\\a.mp4', monitorId: r'\\.\NO_SUCH')),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.monitorNotFound)),
     );
     expect(await recorder.getState(), RecordingState.error);
 

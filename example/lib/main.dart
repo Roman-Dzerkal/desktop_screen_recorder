@@ -34,6 +34,8 @@ class _RecorderPageState extends State<RecorderPage> {
 
   RecordingState _state = RecordingState.idle;
   int _fps = 30;
+  List<Monitor> _monitors = const [];
+  String? _monitorId; // null = primary monitor.
   RecordingResult? _result;
   String? _error;
 
@@ -48,12 +50,32 @@ class _RecorderPageState extends State<RecorderPage> {
           (state) => mounted ? setState(() => _state = state) : null,
           onError: (Object error) => mounted ? setState(() => _error = '$error') : null,
         );
+    _loadMonitors();
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadMonitors() async {
+    try {
+      final monitors = await _recorder.getMonitors();
+      if (!mounted) return;
+      setState(() {
+        _monitors = monitors;
+        // Forget a selection whose monitor was disconnected.
+        if (!monitors.any((m) => m.id == _monitorId)) _monitorId = null;
+      });
+    } on RecorderException catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  static String _monitorLabel(Monitor m) {
+    final name = m.name.isEmpty ? m.id : '${m.name} (${m.id})';
+    return '$name, ${m.width}x${m.height}${m.isPrimary ? ', primary' : ''}';
   }
 
   bool get _canStart => _state == RecordingState.idle || _state == RecordingState.error;
@@ -64,7 +86,8 @@ class _RecorderPageState extends State<RecorderPage> {
       _result = null;
     });
     try {
-      await _recorder.startRecording(RecordingOptions(outputPath: _newOutputPath(), fps: _fps));
+      await _recorder.startRecording(
+          RecordingOptions(outputPath: _newOutputPath(), fps: _fps, monitorId: _monitorId));
     } on RecorderException catch (e) {
       setState(() => _error = '$e');
     }
@@ -104,6 +127,28 @@ class _RecorderPageState extends State<RecorderPage> {
           children: [
             Text('State: ${_state.name}',
                 key: const Key('state'), style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                const Text('Monitor: '),
+                const SizedBox(width: 8),
+                DropdownButton<String?>(
+                  key: const Key('monitor'),
+                  value: _monitorId,
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Primary monitor')),
+                    for (final m in _monitors)
+                      DropdownMenuItem(value: m.id, child: Text(_monitorLabel(m))),
+                  ],
+                  onChanged: _canStart ? (id) => setState(() => _monitorId = id) : null,
+                ),
+                IconButton(
+                  tooltip: 'Refresh monitors',
+                  onPressed: _canStart ? _loadMonitors : null,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
             const SizedBox(height: 24),
             Row(
               children: [
