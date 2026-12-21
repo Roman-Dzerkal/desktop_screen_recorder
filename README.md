@@ -14,7 +14,7 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 
 <br>
 
-<img src="doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows screen recording">
+<img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows screen recording">
 
 <sub>Windows screen recording today · macOS and Linux on the roadmap</sub>
 
@@ -54,7 +54,7 @@ The [Flutter example application](example/) lets you select a monitor, configure
 
 <!-- Add a real capture of the example app here when available.
 <div align="center">
-  <img src="doc/demo.webp" width="850" alt="Desktop Screen Recorder Flutter example recording a Windows display">
+  <img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/demo.webp" width="850" alt="Desktop Screen Recorder Flutter example recording a Windows display">
   <br><sub>Live Windows recording demo — captured from the example application.</sub>
 </div>
 -->
