@@ -16,10 +16,6 @@ class DesktopScreenRecorder {
 
   static DesktopScreenRecorderPlatform get _platform => DesktopScreenRecorderPlatform.instance;
 
-  Future<String?> getPlatformVersion() {
-    return _platform.getPlatformVersion();
-  }
-
   /// Starts recording the primary monitor into [outputPath] (`.mp4`).
   ///
   /// [fps] is the target frame rate of the output video, one of

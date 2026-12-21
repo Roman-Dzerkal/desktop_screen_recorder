@@ -10,9 +10,6 @@ class MockDesktopScreenRecorderPlatform
   final startCalls = <({String outputPath, int fps})>[];
 
   @override
-  Future<String?> getPlatformVersion() => Future.value('42');
-
-  @override
   Future<void> startRecording({required String outputPath, required int fps}) async {
     startCalls.add((outputPath: outputPath, fps: fps));
   }
@@ -47,10 +44,6 @@ void main() {
       fakePlatform = MockDesktopScreenRecorderPlatform();
       DesktopScreenRecorderPlatform.instance = fakePlatform;
       recorder = DesktopScreenRecorder();
-    });
-
-    test('getPlatformVersion', () async {
-      expect(await recorder.getPlatformVersion(), '42');
     });
 
     test('startRecording forwards arguments with default fps 30', () async {

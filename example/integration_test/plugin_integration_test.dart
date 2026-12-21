@@ -1,25 +1,69 @@
-// This is a basic Flutter integration test.
+// Records the real screen through the full Flutter -> native pipeline.
 //
-// Since integration tests run in a full Flutter application, they can interact
-// with the host side of a plugin implementation, unlike Dart unit tests.
-//
-// For more information about Flutter integration tests, please see
-// https://flutter.dev/to/integration-testing
+// Run on Windows: flutter test integration_test -d windows
 
-
-import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
+import 'dart:io';
 
 import 'package:desktop_screen_recorder/desktop_screen_recorder.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('getPlatformVersion test', (WidgetTester tester) async {
-    final DesktopScreenRecorder plugin = DesktopScreenRecorder();
-    final String? version = await plugin.getPlatformVersion();
-    // The version string depends on the host platform running the test, so
-    // just assert that some non-empty string is returned.
-    expect(version?.isNotEmpty, true);
+  late Directory directory;
+
+  setUp(() => directory = Directory.systemTemp.createTempSync('dsr_it_'));
+  tearDown(() => directory.deleteSync(recursive: true));
+
+  testWidgets('records the primary monitor to an MP4 file',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final states = <RecordingState>[];
+    final subscription = recorder.states.listen(states.add);
+    final path = '${directory.path}\\recording.mp4';
+
+    expect(await recorder.getState(), RecordingState.idle);
+    await recorder.startRecording(outputPath: path, fps: 30);
+    expect(await recorder.getState(), RecordingState.recording);
+
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final result = await recorder.stopRecording();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await subscription.cancel();
+
+    expect(result.path, path);
+    expect(result.duration.inMilliseconds, closeTo(2000, 300));
+    expect(result.width, greaterThan(0));
+    expect(result.height, greaterThan(0));
+    expect(File(path).lengthSync(), greaterThan(0));
+    expect(states, [
+      RecordingState.starting,
+      RecordingState.recording,
+      RecordingState.stopping,
+      RecordingState.idle,
+    ]);
+    expect(await recorder.getState(), RecordingState.idle);
+  });
+
+  testWidgets('reports typed errors',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+
+    await expectLater(
+      recorder.stopRecording(),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.notRecording)),
+    );
+    await expectLater(
+      recorder.startRecording(outputPath: '${directory.path}\\missing\\a.mp4'),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.invalidOutputPath)),
+    );
+    expect(await recorder.getState(), RecordingState.error);
+
+    // A new recording is possible after an error.
+    await recorder.startRecording(outputPath: '${directory.path}\\ok.mp4');
+    await recorder.stopRecording();
   });
 }
