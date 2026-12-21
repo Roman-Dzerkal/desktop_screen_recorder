@@ -1,0 +1,155 @@
+#include <gtest/gtest.h>
+
+#include <future>
+#include <mutex>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "src/recorder_controller.h"
+#include "test/fake_recording_session.h"
+
+namespace desktop_screen_recorder {
+namespace test {
+
+namespace {
+
+class RecorderControllerTest : public ::testing::Test {
+ protected:
+  RecorderControllerTest()
+      : control_(std::make_shared<FakeSessionControl>()),
+        controller_(std::make_unique<RecorderController>(
+            FakeFactory(control_),
+            [this](RecordingState state, const RecorderError* async_error) {
+              std::lock_guard lock(mutex_);
+              states_.push_back(state);
+              if (async_error) async_errors_.push_back(*async_error);
+            })) {}
+
+  std::optional<RecorderError> Start(uint32_t fps = 30,
+                                     std::wstring path = L"C:\\v\\a.mp4") {
+    std::promise<std::optional<RecorderError>> done;
+    controller_->Start({std::move(path), fps},
+                       [&done](std::optional<RecorderError> error) {
+                         done.set_value(std::move(error));
+                       });
+    return done.get_future().get();
+  }
+
+  std::variant<RecordingResult, RecorderError> Stop() {
+    std::promise<std::variant<RecordingResult, RecorderError>> done;
+    controller_->Stop([&done](std::variant<RecordingResult, RecorderError> outcome) {
+      done.set_value(std::move(outcome));
+    });
+    return done.get_future().get();
+  }
+
+  std::vector<RecordingState> states() {
+    std::lock_guard lock(mutex_);
+    return states_;
+  }
+
+  std::shared_ptr<FakeSessionControl> control_;
+  std::mutex mutex_;
+  std::vector<RecordingState> states_;
+  std::vector<RecorderError> async_errors_;
+  std::unique_ptr<RecorderController> controller_;
+};
+
+ErrorCode CodeOf(const std::optional<RecorderError>& error) {
+  EXPECT_TRUE(error.has_value());
+  return error ? error->code : ErrorCode::kRecordingFailed;
+}
+
+}  // namespace
+
+TEST_F(RecorderControllerTest, StartThenStopReturnsResultAndGoesThroughStates) {
+  EXPECT_EQ(controller_->state(), RecordingState::kIdle);
+  EXPECT_FALSE(Start().has_value());
+  EXPECT_EQ(controller_->state(), RecordingState::kRecording);
+
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
+  const auto& result = std::get<RecordingResult>(outcome);
+  EXPECT_EQ(result.path, L"C:\\v\\a.mp4");
+  EXPECT_EQ(result.width, 1920u);
+  EXPECT_EQ(result.height, 1080u);
+  EXPECT_EQ(result.duration_hns, 20'000'000);
+
+  EXPECT_EQ(controller_->state(), RecordingState::kIdle);
+  EXPECT_EQ(states(), (std::vector<RecordingState>{
+                          RecordingState::kStarting, RecordingState::kRecording,
+                          RecordingState::kStopping, RecordingState::kIdle}));
+  EXPECT_EQ(control_->stopped, 1);
+}
+
+TEST_F(RecorderControllerTest, InvalidOptionsFailSynchronously) {
+  EXPECT_EQ(CodeOf(Start(25)), ErrorCode::kInvalidFps);
+  EXPECT_EQ(CodeOf(Start(30, L"")), ErrorCode::kInvalidOutputPath);
+  EXPECT_EQ(control_->created, 0);
+  EXPECT_TRUE(states().empty());
+}
+
+TEST_F(RecorderControllerTest, SecondStartIsAlreadyRecording) {
+  ASSERT_FALSE(Start().has_value());
+  EXPECT_EQ(CodeOf(Start()), ErrorCode::kAlreadyRecording);
+  EXPECT_EQ(control_->created, 1);
+  EXPECT_EQ(controller_->state(), RecordingState::kRecording);
+}
+
+TEST_F(RecorderControllerTest, StopWithoutRecordingIsNotRecording) {
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecorderError>(outcome));
+  EXPECT_EQ(std::get<RecorderError>(outcome).code, ErrorCode::kNotRecording);
+}
+
+TEST_F(RecorderControllerTest, StartFailureMovesToErrorAndAllowsRetry) {
+  control_->start_error =
+      RecorderError{ErrorCode::kCaptureUnavailable, "no capture", E_FAIL};
+  const auto error = Start();
+  EXPECT_EQ(CodeOf(error), ErrorCode::kCaptureUnavailable);
+  EXPECT_EQ(error->hresult, E_FAIL);
+  EXPECT_EQ(controller_->state(), RecordingState::kError);
+
+  control_->start_error.reset();
+  EXPECT_FALSE(Start().has_value());
+  EXPECT_EQ(controller_->state(), RecordingState::kRecording);
+}
+
+TEST_F(RecorderControllerTest, FailureWhileRecordingIsReportedAndCleanedUp) {
+  ASSERT_FALSE(Start().has_value());
+  control_->FailAsync({ErrorCode::kCaptureUnavailable, "monitor gone", std::nullopt});
+
+  EXPECT_EQ(controller_->state(), RecordingState::kError);
+  ASSERT_TRUE(WaitUntil([this] { return control_->stopped == 1; }))
+      << "Session resources were not released";
+  {
+    std::lock_guard lock(mutex_);
+    ASSERT_EQ(async_errors_.size(), 1u);
+    EXPECT_EQ(async_errors_[0].code, ErrorCode::kCaptureUnavailable);
+  }
+
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecorderError>(outcome));
+  EXPECT_EQ(std::get<RecorderError>(outcome).code, ErrorCode::kNotRecording);
+  EXPECT_FALSE(Start().has_value()) << "A new recording must be possible";
+}
+
+TEST_F(RecorderControllerTest, StopFailureMovesToError) {
+  ASSERT_FALSE(Start().has_value());
+  control_->stop_error =
+      RecorderError{ErrorCode::kFinalizationFailed, "disk full", std::nullopt};
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecorderError>(outcome));
+  EXPECT_EQ(std::get<RecorderError>(outcome).code, ErrorCode::kFinalizationFailed);
+  EXPECT_EQ(controller_->state(), RecordingState::kError);
+}
+
+TEST_F(RecorderControllerTest, DestructorReleasesActiveSession) {
+  ASSERT_FALSE(Start().has_value());
+  controller_.reset();
+  EXPECT_EQ(control_->stopped, 1);
+}
+
+}  // namespace test
+}  // namespace desktop_screen_recorder

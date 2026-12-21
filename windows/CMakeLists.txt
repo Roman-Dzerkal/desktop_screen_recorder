@@ -27,12 +27,23 @@ list(APPEND PLUGIN_SOURCES
   "src/latest_frame_slot.h"
   "src/mf_video_encoder.cpp"
   "src/mf_video_encoder.h"
+  "src/recorder_controller.cpp"
+  "src/recorder_controller.h"
   "src/recorder_error.h"
   "src/recording_session.cpp"
   "src/recording_session.h"
+  "src/recording_session_interface.h"
+  "src/serial_executor.cpp"
+  "src/serial_executor.h"
+  "src/session_factory.cpp"
+  "src/session_factory.h"
+  "src/string_utils.h"
+  "src/ui_dispatcher.h"
   "src/video_encoder.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
+  "src/window_ui_dispatcher.cpp"
+  "src/window_ui_dispatcher.h"
 )
 
 # System libraries used by the native recorder (Direct3D 11, WinRT,
@@ -110,7 +121,9 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/desktop_screen_recorder_plugin_test.cpp
+  test/fake_recording_session.h
   test/mf_video_encoder_test.cpp
+  test/recorder_controller_test.cpp
   test/recording_session_test.cpp
   test/test_utils.h
   test/wgc_capture_test.cpp
