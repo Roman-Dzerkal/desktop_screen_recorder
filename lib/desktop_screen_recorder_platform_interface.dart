@@ -25,10 +25,6 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
     _instance = instance;
   }
 
-  Future<String?> getPlatformVersion() {
-    throw UnimplementedError('platformVersion() has not been implemented.');
-  }
-
   /// Starts recording the primary monitor into an MP4 file at [outputPath].
   ///
   /// Completes when the session has entered [RecordingState.recording].

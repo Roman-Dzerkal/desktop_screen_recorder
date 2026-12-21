@@ -29,11 +29,6 @@ void main() {
     messenger.setMockStreamHandler(stateChannel, null);
   });
 
-  test('getPlatformVersion', () async {
-    mockHandler((_) async => '42');
-    expect(await platform.getPlatformVersion(), '42');
-  });
-
   test('startRecording sends outputPath and fps', () async {
     mockHandler((_) async => null);
     await platform.startRecording(outputPath: r'C:\v\a.mp4', fps: 60);

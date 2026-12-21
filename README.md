@@ -33,7 +33,7 @@ Desktop Screen Recorder aims to provide:
 
 | Platform | Status |
 |---|---|
-| 🪟 Windows | 🚧 In development |
+| 🪟 Windows | ✅ Recording works (unreleased, v0.1.0 in progress) |
 | 🍎 macOS | 📋 Planned |
 | 🐧 Linux | 📋 Planned |
 
@@ -43,13 +43,13 @@ The initial implementation targets Windows using native technologies such as **W
 
 ### Phase 1 — Windows MVP
 
-- [ ] Capture the primary display
-- [ ] Encode video using H.264
-- [ ] Save recordings as MP4
-- [ ] Start and stop recording from Flutter
-- [ ] Configurable frame rate
-- [ ] Recording states and error handling
-- [ ] Functional Flutter example application
+- [x] Capture the primary display
+- [x] Encode video using H.264
+- [x] Save recordings as MP4
+- [x] Start and stop recording from Flutter
+- [x] Configurable frame rate
+- [x] Recording states and error handling
+- [x] Functional Flutter example application
 
 ### Phase 2 — Extended Recording Features
 
@@ -66,6 +66,24 @@ The initial implementation targets Windows using native technologies such as **W
 - [ ] Unified cross-platform API
 
 *The roadmap represents current development goals and may evolve.*
+
+## 🚀 Usage
+
+```dart
+final recorder = DesktopScreenRecorder();
+
+recorder.states.listen((state) => print('State: $state'));
+
+await recorder.startRecording(
+  outputPath: r'C:\Videos\recording.mp4',
+  fps: 30, // 15, 24, 30 or 60
+);
+
+final result = await recorder.stopRecording();
+print('${result.path}: ${result.duration}, ${result.width}x${result.height}');
+```
+
+Errors are thrown as `RecorderException` with a typed `code` (for example `alreadyRecording`, `invalidOutputPath`, `captureUnavailable`).
 
 ## 📦 Installation
 
@@ -99,7 +117,37 @@ cd example
 flutter run -d windows
 ```
 
-For native Windows development, Visual Studio with C++ desktop development tools and a compatible Windows SDK are required.
+### Requirements (Windows)
+
+- Windows 10 version 1903 or later (required by Windows Graphics Capture).
+- Visual Studio with the **Desktop development with C++** workload and a Windows 10/11 SDK (developed with Visual Studio 2026).
+- **Developer Mode** enabled — Flutter needs symlink support to build plugins:
+  `start ms-settings:developers`
+
+### Running tests
+
+Dart unit tests:
+
+```bash
+flutter test
+```
+
+End-to-end test that records the real screen through the plugin:
+
+```bash
+cd example
+flutter test integration_test -d windows
+```
+
+Native Windows tests (Google Test) are built together with the example app:
+
+```bash
+cd example
+flutter build windows --debug
+build\windows\x64\plugins\desktop_screen_recorder\Debug\desktop_screen_recorder_test.exe
+```
+
+Some native tests record the real primary monitor, so run them in an interactive desktop session.
 
 ## 🤝 Collaboration & Contributions
 

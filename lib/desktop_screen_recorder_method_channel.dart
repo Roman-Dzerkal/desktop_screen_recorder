@@ -22,12 +22,6 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
   Stream<RecordingState>? _states;
 
   @override
-  Future<String?> getPlatformVersion() async {
-    final version = await methodChannel.invokeMethod<String>('getPlatformVersion');
-    return version;
-  }
-
-  @override
   Future<void> startRecording({required String outputPath, required int fps}) {
     return _guard(() => methodChannel.invokeMethod<void>('startRecording', {
           'outputPath': outputPath,

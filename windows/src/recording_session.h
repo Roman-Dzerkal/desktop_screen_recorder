@@ -20,49 +20,31 @@
 #include "capture_source.h"
 #include "latest_frame_slot.h"
 #include "recorder_error.h"
+#include "recording_session_interface.h"
 #include "video_encoder.h"
 
 namespace desktop_screen_recorder {
-
-struct RecordingOptions {
-  std::wstring output_path;
-  uint32_t fps;
-};
-
-struct RecordingSummary {
-  uint32_t width;
-  uint32_t height;
-  int64_t duration_hns;  // Length of the video timeline.
-};
 
 // One recording: connects a capture source to a video encoder.
 //
 // Frames are written at a constant rate of |fps|. When the screen does not
 // change, the last frame is repeated; when the encoder falls behind, frames
 // are skipped. Either way the video timeline matches wall-clock time.
-class RecordingSession {
+class RecordingSession final : public IRecordingSession {
  public:
-  using ErrorHandler = std::function<void(const RecorderError&)>;
-
   RecordingSession(std::unique_ptr<ICaptureSource> capture,
                    std::unique_ptr<IVideoEncoder> encoder,
                    winrt::com_ptr<ID3D11Device> device);
 
   // Stops without finalizing if still running.
-  ~RecordingSession();
+  ~RecordingSession() override;
 
   RecordingSession(const RecordingSession&) = delete;
   RecordingSession& operator=(const RecordingSession&) = delete;
 
-  // Opens the output and starts recording. Returns once the first frame has
-  // been captured. |on_error| is called at most once, from a background
-  // thread, if recording fails later. Throws RecorderErrorException.
-  void Start(const RecordingOptions& options, ErrorHandler on_error);
-
-  // Stops recording and finalizes the file. Returns only after the file is
-  // complete. Throws RecorderErrorException, including the error that ended
-  // the recording early, if any.
-  RecordingSummary Stop();
+  // Returns once the first frame has been captured.
+  void Start(const RecordingOptions& options, ErrorHandler on_error) override;
+  RecordingSummary Stop() override;
 
  private:
   void Run();

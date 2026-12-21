@@ -3,57 +3,183 @@
 // This must be included before many other Windows headers.
 #include <windows.h>
 
-// For getPlatformVersion; remove unless needed for your plugin implementation.
-#include <VersionHelpers.h>
-
-#include <flutter/method_channel.h>
-#include <flutter/plugin_registrar_windows.h>
+#include <flutter/event_channel.h>
+#include <flutter/event_stream_handler_functions.h>
 #include <flutter/standard_method_codec.h>
 
-#include <memory>
-#include <sstream>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+#include "src/session_factory.h"
+#include "src/string_utils.h"
+#include "src/window_ui_dispatcher.h"
 
 namespace desktop_screen_recorder {
 
+namespace {
+
+using flutter::EncodableMap;
+using flutter::EncodableValue;
+
+constexpr char kMethodChannel[] = "desktop_screen_recorder";
+constexpr char kStateChannel[] = "desktop_screen_recorder/states";
+
+EncodableValue ErrorDetails(const RecorderError& error) {
+  if (!error.hresult) return EncodableValue();
+  return EncodableValue(EncodableMap{
+      {EncodableValue("hresult"), EncodableValue(static_cast<int32_t>(*error.hresult))},
+  });
+}
+
+const EncodableValue* Find(const EncodableMap& map, const char* key) {
+  auto it = map.find(EncodableValue(key));
+  return it == map.end() ? nullptr : &it->second;
+}
+
+std::optional<int64_t> AsInteger(const EncodableValue* value) {
+  if (!value) return std::nullopt;
+  if (auto v = std::get_if<int32_t>(value)) return *v;
+  if (auto v = std::get_if<int64_t>(value)) return *v;
+  return std::nullopt;
+}
+
+}  // namespace
+
 // static
 void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
-    flutter::PluginRegistrarWindows *registrar) {
-  auto channel =
-      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          registrar->messenger(), "desktop_screen_recorder",
-          &flutter::StandardMethodCodec::GetInstance());
+    flutter::PluginRegistrarWindows* registrar) {
+  auto plugin = std::make_unique<DesktopScreenRecorderPlugin>(
+      std::make_unique<WindowUiDispatcher>(registrar), CreatePrimaryMonitorSession);
+  DesktopScreenRecorderPlugin* plugin_pointer = plugin.get();
 
-  auto plugin = std::make_unique<DesktopScreenRecorderPlugin>();
-
-  channel->SetMethodCallHandler(
-      [plugin_pointer = plugin.get()](const auto &call, auto result) {
+  auto method_channel = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+      registrar->messenger(), kMethodChannel,
+      &flutter::StandardMethodCodec::GetInstance());
+  method_channel->SetMethodCallHandler(
+      [plugin_pointer](const auto& call, auto result) {
         plugin_pointer->HandleMethodCall(call, std::move(result));
       });
 
+  auto state_channel = std::make_unique<flutter::EventChannel<EncodableValue>>(
+      registrar->messenger(), kStateChannel,
+      &flutter::StandardMethodCodec::GetInstance());
+  state_channel->SetStreamHandler(
+      std::make_unique<flutter::StreamHandlerFunctions<EncodableValue>>(
+          [plugin_pointer](const EncodableValue*,
+                           std::unique_ptr<flutter::EventSink<EncodableValue>>&& sink)
+              -> std::unique_ptr<flutter::StreamHandlerError<EncodableValue>> {
+            plugin_pointer->SetEventSink(std::move(sink));
+            return nullptr;
+          },
+          [plugin_pointer](const EncodableValue*)
+              -> std::unique_ptr<flutter::StreamHandlerError<EncodableValue>> {
+            plugin_pointer->SetEventSink(nullptr);
+            return nullptr;
+          }));
+
+  plugin->method_channel_ = std::move(method_channel);
+  plugin->state_channel_ = std::move(state_channel);
   registrar->AddPlugin(std::move(plugin));
 }
 
-DesktopScreenRecorderPlugin::DesktopScreenRecorderPlugin() {}
+DesktopScreenRecorderPlugin::DesktopScreenRecorderPlugin(
+    std::unique_ptr<IUiDispatcher> dispatcher,
+    RecorderController::SessionFactory session_factory)
+    : dispatcher_(std::move(dispatcher)),
+      controller_(std::make_unique<RecorderController>(
+          std::move(session_factory),
+          [this](RecordingState state, const RecorderError* async_error) {
+            OnStateChanged(state, async_error);
+          })) {}
 
-DesktopScreenRecorderPlugin::~DesktopScreenRecorderPlugin() {}
+DesktopScreenRecorderPlugin::~DesktopScreenRecorderPlugin() = default;
 
 void DesktopScreenRecorderPlugin::HandleMethodCall(
-    const flutter::MethodCall<flutter::EncodableValue> &method_call,
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-  if (method_call.method_name().compare("getPlatformVersion") == 0) {
-    std::ostringstream version_stream;
-    version_stream << "Windows ";
-    if (IsWindows10OrGreater()) {
-      version_stream << "10+";
-    } else if (IsWindows8OrGreater()) {
-      version_stream << "8";
-    } else if (IsWindows7OrGreater()) {
-      version_stream << "7";
-    }
-    result->Success(flutter::EncodableValue(version_stream.str()));
+    const flutter::MethodCall<EncodableValue>& method_call,
+    std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
+  const std::string& method = method_call.method_name();
+  Result shared_result = std::move(result);
+
+  if (method == "startRecording") {
+    HandleStartRecording(method_call.arguments(), std::move(shared_result));
+  } else if (method == "stopRecording") {
+    HandleStopRecording(std::move(shared_result));
+  } else if (method == "getState") {
+    shared_result->Success(EncodableValue(RecordingStateName(controller_->state())));
   } else {
-    result->NotImplemented();
+    shared_result->NotImplemented();
   }
+}
+
+void DesktopScreenRecorderPlugin::HandleStartRecording(
+    const EncodableValue* arguments, Result result) {
+  const auto* map = arguments ? std::get_if<EncodableMap>(arguments) : nullptr;
+  const EncodableValue* path_value = map ? Find(*map, "outputPath") : nullptr;
+  const auto* path = path_value ? std::get_if<std::string>(path_value) : nullptr;
+  const std::optional<int64_t> fps = map ? AsInteger(Find(*map, "fps")) : std::nullopt;
+
+  if (!path) {
+    result->Error(ErrorCodeName(ErrorCode::kInvalidOutputPath),
+                  "Missing argument: outputPath.");
+    return;
+  }
+  if (!fps || *fps <= 0 || *fps > 1000) {
+    result->Error(ErrorCodeName(ErrorCode::kInvalidFps), "Missing or invalid argument: fps.");
+    return;
+  }
+
+  controller_->Start(
+      {Utf8ToWide(*path), static_cast<uint32_t>(*fps)},
+      [this, result](std::optional<RecorderError> error) {
+        dispatcher_->Post([result, error = std::move(error)] {
+          if (error) {
+            result->Error(ErrorCodeName(error->code), error->message, ErrorDetails(*error));
+          } else {
+            result->Success();
+          }
+        });
+      });
+}
+
+void DesktopScreenRecorderPlugin::HandleStopRecording(Result result) {
+  controller_->Stop([this, result](std::variant<RecordingResult, RecorderError> outcome) {
+    dispatcher_->Post([result, outcome = std::move(outcome)] {
+      if (const auto* error = std::get_if<RecorderError>(&outcome)) {
+        result->Error(ErrorCodeName(error->code), error->message, ErrorDetails(*error));
+        return;
+      }
+      const auto& recording = std::get<RecordingResult>(outcome);
+      result->Success(EncodableValue(EncodableMap{
+          {EncodableValue("path"), EncodableValue(WideToUtf8(recording.path))},
+          // 100 ns units -> microseconds.
+          {EncodableValue("durationMicros"),
+           EncodableValue(static_cast<int64_t>(recording.duration_hns / 10))},
+          {EncodableValue("width"), EncodableValue(static_cast<int32_t>(recording.width))},
+          {EncodableValue("height"), EncodableValue(static_cast<int32_t>(recording.height))},
+      }));
+    });
+  });
+}
+
+void DesktopScreenRecorderPlugin::SetEventSink(
+    std::unique_ptr<flutter::EventSink<EncodableValue>> sink) {
+  event_sink_ = std::move(sink);
+}
+
+void DesktopScreenRecorderPlugin::OnStateChanged(RecordingState state,
+                                                 const RecorderError* async_error) {
+  std::optional<RecorderError> error;
+  if (async_error) error = *async_error;
+  dispatcher_->Post([this, state, error = std::move(error)] {
+    if (!event_sink_) return;
+    event_sink_->Success(EncodableValue(RecordingStateName(state)));
+    if (error) {
+      event_sink_->Error(ErrorCodeName(error->code), error->message, ErrorDetails(*error));
+    }
+  });
 }
 
 }  // namespace desktop_screen_recorder

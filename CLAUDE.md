@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a Flutter desktop plugin (`desktop_screen_recorder`, Windows/Linux/macOS) reconstructed from the pub.dev v0.0.1 archive (git tag `v0.0.1`). See [RECOVERY.md](RECOVERY.md):
 
-- The Dart API for recording exists (see "Channel contract" below), but native code on all platforms is still the stock `flutter create --template=plugin` scaffold that only implements `getPlatformVersion`. **No screen recording exists yet.**
+- **Windows:** recording works end to end from Flutter: the primary monitor is written to an H.264/MP4 file.
+- **macOS and Linux:** native code is still the stock `flutter create --template=plugin` scaffold, which answers only the removed `getPlatformVersion`. Recording calls fail there with `unsupportedPlatform`.
 - README feature claims (MP4/H.264 capture, low CPU, etc.) are aspirational, not implemented.
 - Planned next milestone: Windows MVP v0.1.0 (MP4/H.264 capture + encoding).
 - Do not publish the development branch to pub.dev as a working recorder until the implementation and tests are complete.
@@ -30,11 +31,12 @@ flutter pub get
 flutter analyze
 flutter test                                              # Dart unit tests (test/)
 flutter test test/desktop_screen_recorder_test.dart       # single file
-flutter test --plain-name "getPlatformVersion"            # single test by name
+flutter test --plain-name "states maps events and errors"  # single test by name
 
 # Example app (exercises the plugin on a real platform)
 cd example && flutter run -d windows        # or linux / macos
-cd example && flutter test integration_test -d windows
+cd example && flutter test integration_test -d windows   # records the real screen (~3 s)
+cd example && flutter test                               # widget test with a fake platform
 ```
 
 Native unit tests (Google Test, Windows and Linux only) are compiled only when the **example** app is built — the plugin CMake files gate them on `include_desktop_screen_recorder_tests`, which the example sets. Build the example first (`cd example && flutter build windows --debug`), then run `example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe` (add `--gtest_filter=WgcCaptureTest.*` to run a single suite or test). The `WgcCapture` tests capture the real primary monitor, so they need an interactive desktop session.
@@ -47,7 +49,7 @@ Standard federated-style plugin layering, all in one package:
 - `lib/desktop_screen_recorder_platform_interface.dart` — abstract `DesktopScreenRecorderPlatform` (`plugin_platform_interface` token-verified). New API methods must be added here first (default body throws `UnimplementedError`).
 - `lib/desktop_screen_recorder_method_channel.dart` — default implementation over `MethodChannel('desktop_screen_recorder')`.
 - Native handlers, each dispatching on the method name and returning NotImplemented otherwise:
-  - Windows: `windows/desktop_screen_recorder_plugin.cpp` (C++ class `DesktopScreenRecorderPlugin`, registered via the C API shim `DesktopScreenRecorderPluginCApi` in `*_c_api.cpp` — that is the `pluginClass` in `pubspec.yaml`).
+  - Windows: `windows/desktop_screen_recorder_plugin.cpp` (C++ class `DesktopScreenRecorderPlugin`, registered via the C API shim `DesktopScreenRecorderPluginCApi` in `*_c_api.cpp` — that is the `pluginClass` in `pubspec.yaml`). It is only the channel layer: argument decoding, UTF-8↔UTF-16 paths, replies and events. Everything else lives in `windows/src/` (see below).
   - Linux: `linux/desktop_screen_recorder_plugin.cc` (GObject/FlMethodChannel).
   - macOS: `macos/Classes/DesktopScreenRecorderPlugin.swift` (podspec in `macos/`).
 
@@ -64,7 +66,7 @@ Public types (`RecordingState`, `RecordingResult`, `RecorderException`/`Recorder
 - EventChannel `desktop_screen_recorder/states` — emits state names; failures are sent as stream errors.
 - Errors: `PlatformException` whose `code` is a `RecorderErrorCode` name (`alreadyRecording`, `notRecording`, `captureUnavailable`, `encoderUnavailable`, `fileAccessDenied`, `recordingFailed`, `finalizationFailed`, ...); put diagnostics such as the HRESULT in `details`. Unknown codes map to `unknown`; a missing native method maps to `unsupportedPlatform`.
 
-## Windows MVP v0.1.0 design (agreed, not yet implemented)
+## Windows MVP v0.1.0 design
 
 Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C++/WinRT: Windows Graphics Capture (D3D11, free-threaded frame pool) → bounded frame queue (drop frames on overload, keep correct timestamps) → BGRA→NV12 conversion → Media Foundation Sink Writer. Code lives in `windows/src/`. Done:
 - `recorder_error.h`: error codes must match the Dart enum.
@@ -75,7 +77,12 @@ Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C
 - `latest_frame_slot`: size-1 queue that keeps the newest frame.
 - `recording_session`: writes at a constant `fps` from a worker thread. It repeats the last frame on a static screen and skips frames when the encoder lags, so the video timeline matches wall-clock time. Frame 0 is always written.
 
-Still to do: `recorder_controller` (state machine and single-session rule) and the MethodChannel/EventChannel wiring in the plugin. Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt`, and new tests to the test executable there. Hardware H.264 is not guaranteed, so fall back to the software encoder. Work happens on the `feature/windows-screen-recording` branch.
+- `recording_session_interface.h` (`IRecordingSession`) + `session_factory`: the controller depends only on the interface. Tests inject `test/fake_recording_session.h`.
+- `recorder_controller`: state machine (idle/error → starting → recording → stopping → idle; failures → error) and the one-session rule. Session work runs on a `serial_executor` (MTA COM thread). A failure while recording moves to error, releases the session automatically, and is reported to the listener as `async_error`. The listener runs under the state lock, so it must not call back into the controller.
+- `ui_dispatcher.h` + `window_ui_dispatcher`: channel replies and events must be sent on the UI thread, so they are posted as a private message to the Flutter top-level window. **The root HWND is resolved on every `Post`, not at registration:** the runner calls `RegisterPlugins` before parenting the Flutter view into its window. Caching it early silently dropped all replies, so Dart awaited forever and the recording never stopped.
+- Events on `desktop_screen_recorder/states`: every state change sends the state name. An async failure additionally sends a stream error with the error code.
+
+Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt`, and new tests to the test executable there. Hardware H.264 is not guaranteed, so fall back to the software encoder.
 
 ## Notes
 
