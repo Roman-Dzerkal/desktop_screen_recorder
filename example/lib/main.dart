@@ -36,6 +36,8 @@ class _RecorderPageState extends State<RecorderPage> {
   int _fps = 30;
   List<Monitor> _monitors = const [];
   String? _monitorId; // null = primary monitor.
+  bool _showCursor = true;
+  bool _showBorder = true;
   RecordingResult? _result;
   String? _error;
 
@@ -87,7 +89,14 @@ class _RecorderPageState extends State<RecorderPage> {
     });
     try {
       await _recorder.startRecording(
-          RecordingOptions(outputPath: _newOutputPath(), fps: _fps, monitorId: _monitorId));
+        RecordingOptions(
+          outputPath: _newOutputPath(),
+          fps: _fps,
+          monitorId: _monitorId,
+          showCursor: _showCursor,
+          showBorder: _showBorder,
+        ),
+      );
     } on RecorderException catch (e) {
       setState(() => _error = '$e');
     }
@@ -120,7 +129,7 @@ class _RecorderPageState extends State<RecorderPage> {
     final result = _result;
     return Scaffold(
       appBar: AppBar(title: const Text('Desktop Screen Recorder')),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,7 +174,28 @@ class _RecorderPageState extends State<RecorderPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 420,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    key: const Key('showCursor'),
+                    title: const Text('Show mouse cursor'),
+                    value: _showCursor,
+                    onChanged: _canStart ? (v) => setState(() => _showCursor = v) : null,
+                  ),
+                  SwitchListTile(
+                    key: const Key('showBorder'),
+                    title: const Text('Show yellow capture border'),
+                    subtitle: const Text('Can be hidden on Windows 11 only'),
+                    value: _showBorder,
+                    onChanged: _canStart ? (v) => setState(() => _showBorder = v) : null,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
             Row(
               children: [
                 FilledButton.icon(

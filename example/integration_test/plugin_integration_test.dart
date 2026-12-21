@@ -69,6 +69,19 @@ void main() {
     }
   });
 
+  testWidgets('records without cursor and border', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final path = '${directory.path}\\no_cursor_no_border.mp4';
+    await recorder.startRecording(
+      RecordingOptions(outputPath: path, showCursor: false, showBorder: false),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final result = await recorder.stopRecording();
+    expect(result.duration.inMilliseconds, greaterThan(0));
+    expect(File(path).lengthSync(), greaterThan(0));
+  });
+
   testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();
