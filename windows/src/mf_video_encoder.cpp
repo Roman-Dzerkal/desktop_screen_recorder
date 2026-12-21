@@ -15,18 +15,8 @@ namespace desktop_screen_recorder {
 
 namespace {
 
-constexpr uint32_t kMinBitrate = 2'000'000;
-constexpr uint32_t kMaxBitrate = 40'000'000;
-
 // H.264 needs even dimensions.
 uint32_t EvenFloor(uint32_t value) { return value & ~1u; }
-
-// About 0.15 bits per pixel: ~9 Mbit/s for 1080p30.
-uint32_t BitrateFor(uint32_t width, uint32_t height, uint32_t fps) {
-  const uint64_t bitrate = static_cast<uint64_t>(width) * height * fps * 15 / 100;
-  return static_cast<uint32_t>(
-      std::clamp<uint64_t>(bitrate, kMinBitrate, kMaxBitrate));
-}
 
 std::string Describe(const char* what, HRESULT hr) {
   char code[16];
@@ -96,9 +86,10 @@ VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
   width_ = EvenFloor(config.width);
   height_ = EvenFloor(config.height);
   fps_ = config.fps;
-  if (width_ == 0 || height_ == 0 || fps_ == 0) {
+  bitrate_ = config.bitrate;
+  if (width_ == 0 || height_ == 0 || fps_ == 0 || bitrate_ == 0) {
     throw RecorderErrorException(ErrorCode::kEncoderUnavailable,
-                                 "Invalid video size or frame rate.");
+                                 "Invalid video size, frame rate or bitrate.");
   }
 
   HRESULT hr = CreateWriter(config.output_path, allow_hardware_);
@@ -149,7 +140,7 @@ HRESULT MfVideoEncoder::CreateWriter(const std::wstring& path, bool hardware) {
     hr = SetVideoFormat(output.get(), MFVideoFormat_H264, width_, height_, fps_);
   }
   if (SUCCEEDED(hr)) {
-    hr = output->SetUINT32(MF_MT_AVG_BITRATE, BitrateFor(width_, height_, fps_));
+    hr = output->SetUINT32(MF_MT_AVG_BITRATE, bitrate_);
   }
   if (SUCCEEDED(hr)) {
     hr = output->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);

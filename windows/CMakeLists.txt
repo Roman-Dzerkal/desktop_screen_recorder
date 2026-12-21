@@ -20,6 +20,8 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/bitrate_policy.cpp"
+  "src/bitrate_policy.h"
   "src/capture_access.cpp"
   "src/capture_access.h"
   "src/capture_source.h"
@@ -127,6 +129,7 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
+  test/bitrate_policy_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
   test/fake_monitor_provider.h
   test/fake_recording_session.h
