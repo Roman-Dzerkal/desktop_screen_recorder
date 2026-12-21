@@ -23,18 +23,28 @@ list(APPEND PLUGIN_SOURCES
   "src/capture_source.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
+  "src/latest_frame_slot.cpp"
+  "src/latest_frame_slot.h"
+  "src/mf_video_encoder.cpp"
+  "src/mf_video_encoder.h"
   "src/recorder_error.h"
+  "src/recording_session.cpp"
+  "src/recording_session.h"
+  "src/video_encoder.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
 )
 
-# System libraries used by the native recorder (Direct3D 11, WinRT).
-set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp)
+# System libraries used by the native recorder (Direct3D 11, WinRT,
+# Media Foundation).
+set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid)
 
 # C++/WinRT needs C++20: in C++17 mode it falls back to <experimental/coroutine>,
 # which recent MSVC versions reject.
 function(apply_plugin_settings TARGET)
   target_compile_features(${TARGET} PRIVATE cxx_std_20)
+  # Keep windows.h from defining min/max macros that break std::min/std::max.
+  target_compile_definitions(${TARGET} PRIVATE NOMINMAX)
   target_link_libraries(${TARGET} PRIVATE ${PLUGIN_SYSTEM_LIBRARIES})
 endfunction()
 
@@ -100,6 +110,9 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/desktop_screen_recorder_plugin_test.cpp
+  test/mf_video_encoder_test.cpp
+  test/recording_session_test.cpp
+  test/test_utils.h
   test/wgc_capture_test.cpp
   ${PLUGIN_SOURCES}
 )
