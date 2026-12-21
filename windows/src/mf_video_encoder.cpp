@@ -4,6 +4,8 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
+#include <mfreadwrite.h>
+#include <mftransform.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -103,7 +105,28 @@ VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
         OpenErrorCode(hr), Describe("Failed to create the H.264/MP4 writer", hr),
         hr);
   }
+  is_hardware_ = allow_hardware_ && UsesHardwareEncoder();
   return {width_, height_};
+}
+
+bool MfVideoEncoder::UsesHardwareEncoder() const {
+  auto writer = writer_.try_as<IMFSinkWriterEx>();
+  if (!writer) return false;
+  // The stream's transforms are the color converter (if any) and the encoder.
+  for (DWORD index = 0;; ++index) {
+    GUID category = GUID_NULL;
+    winrt::com_ptr<IMFTransform> transform;
+    if (FAILED(writer->GetTransformForStream(stream_index_, index, &category,
+                                             transform.put()))) {
+      return false;
+    }
+    if (category != MFT_CATEGORY_VIDEO_ENCODER) continue;
+    winrt::com_ptr<IMFAttributes> attributes;
+    UINT32 length = 0;
+    // Only hardware MFTs carry a hardware URL.
+    return SUCCEEDED(transform->GetAttributes(attributes.put())) &&
+           SUCCEEDED(attributes->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
+  }
 }
 
 HRESULT MfVideoEncoder::CreateWriter(const std::wstring& path, bool hardware) {

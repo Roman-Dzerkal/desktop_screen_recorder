@@ -95,6 +95,17 @@ void main() {
     }
   });
 
+  testWidgets('records with the hardware encoder allowed',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final path = '${directory.path}\\hardware.mp4';
+    await recorder.startRecording(RecordingOptions(outputPath: path, hardwareEncoder: true));
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final result = await recorder.stopRecording();
+    expect(result.duration.inMilliseconds, closeTo(1000, 300));
+    expect(File(path).lengthSync(), greaterThan(0));
+  });
+
   testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();

@@ -15,14 +15,13 @@ std::unique_ptr<IRecordingSession> MonitorSessionFactory::Create(
     const RecordingOptions& options) {
   const MonitorInfo monitor = ResolveMonitor(*monitors_, options.monitor_id);
   auto device = Device();
-  // Software H.264 by default: the NVIDIA hardware encoder MFT leaked ~7 OS
-  // handles per recording in the 100-recording stress test, while the
-  // software encoder leaks none. It costs more CPU (about one core at
-  // 1080p60), so hardware encoding should come back as an opt-in.
+  // Software H.264 unless the caller opts in: the NVIDIA hardware encoder MFT
+  // leaked ~7 OS handles per recording in the stress test, while the software
+  // encoder leaks none. Software costs more CPU (about one core at 1080p60).
   return std::make_unique<RecordingSession>(
       WgcCapture::ForItem(device, Item(monitor),
                           CaptureOptions{options.show_cursor, options.show_border}),
-      std::make_unique<MfVideoEncoder>(device, /*allow_hardware=*/false), device);
+      std::make_unique<MfVideoEncoder>(device, options.hardware_encoder), device);
 }
 
 winrt::com_ptr<ID3D11Device> MonitorSessionFactory::Device() {

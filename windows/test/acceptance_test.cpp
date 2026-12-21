@@ -1,6 +1,8 @@
-// v0.1.0 acceptance checks on the real primary monitor.
+// Release acceptance checks on the real primary monitor: every fps with the
+// software encoder and with the hardware encoder allowed.
 //
-// The stress test (200 recordings) takes about a minute and is disabled by default. Run it with:
+// The stress tests (200 recordings each, under a minute) are disabled by
+// default. Run them with:
 //   desktop_screen_recorder_test.exe --gtest_also_run_disabled_tests
 //       --gtest_filter=Acceptance*
 
@@ -11,7 +13,9 @@
 #include <chrono>
 #include <cstdio>
 #include <future>
+#include <memory>
 #include <thread>
+#include <tuple>
 #include <variant>
 
 #include "src/recorder_controller.h"
@@ -57,10 +61,10 @@ double CpuSeconds() {
 
 // Records through the full native stack (controller -> session -> WGC + MF).
 std::variant<RecordingResult, RecorderError> RecordWithController(
-    RecorderController& controller, const std::wstring& path, uint32_t fps,
+    RecorderController& controller, const RecordingOptions& options,
     std::chrono::milliseconds length) {
   std::promise<std::optional<RecorderError>> started;
-  controller.Start({path, fps}, [&](std::optional<RecorderError> error) {
+  controller.Start(options, [&](std::optional<RecorderError> error) {
     started.set_value(std::move(error));
   });
   if (auto error = started.get_future().get()) return *error;
@@ -74,7 +78,16 @@ std::variant<RecordingResult, RecorderError> RecordWithController(
   return stopped.get_future().get();
 }
 
-class AcceptanceTest : public ::testing::TestWithParam<uint32_t> {
+// A controller wired to the production session factory.
+std::unique_ptr<RecorderController> MakeController() {
+  auto factory = std::make_shared<MonitorSessionFactory>(
+      std::make_shared<const Win32MonitorProvider>());
+  return std::make_unique<RecorderController>(
+      [factory](const RecordingOptions& options) { return factory->Create(options); }, nullptr);
+}
+
+// Parameters: fps, hardware encoder allowed.
+class AcceptanceTest : public ::testing::TestWithParam<std::tuple<uint32_t, bool>> {
  protected:
   void SetUp() override {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -85,16 +98,15 @@ class AcceptanceTest : public ::testing::TestWithParam<uint32_t> {
 }  // namespace
 
 TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
-  const uint32_t fps = GetParam();
-  TempFile file((L"fps_" + std::to_wstring(fps) + L".mp4").c_str());
-  auto factory = std::make_shared<MonitorSessionFactory>(
-      std::make_shared<const Win32MonitorProvider>());
-  RecorderController controller(
-      [factory](const RecordingOptions& options) { return factory->Create(options); }, nullptr);
+  const auto [fps, hardware] = GetParam();
+  TempFile file((L"fps_" + std::to_wstring(fps) + (hardware ? L"_hw" : L"_sw") + L".mp4").c_str());
+  auto controller = MakeController();
+  RecordingOptions options{file.path(), fps};
+  options.hardware_encoder = hardware;
 
   const double cpu_before = CpuSeconds();
   const auto wall_before = std::chrono::steady_clock::now();
-  auto outcome = RecordWithController(controller, file.path(), fps, 3s);
+  auto outcome = RecordWithController(*controller, options, 3s);
   const double cpu_load =
       (CpuSeconds() - cpu_before) /
       std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_before).count();
@@ -106,8 +118,9 @@ TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
   ASSERT_TRUE(InspectMp4(file.path(), &info));
   const double seconds = info.duration_hns / kHnsPerSecond;
   const double expected_frames = fps * seconds;
-  std::printf("  fps=%u: %ux%u, %.2f s, %d frames (%.0f%% of %.0f), CPU %.0f%% of one core\n",
-              fps, result.width, result.height, seconds, info.frames,
+  std::printf("  fps=%u %s: %ux%u, %.2f s, %d frames (%.0f%% of %.0f), CPU %.0f%% of one core\n",
+              fps, hardware ? "hw-allowed" : "software", result.width, result.height, seconds,
+              info.frames,
               100.0 * info.frames / expected_frames, expected_frames, cpu_load * 100);
 
   EXPECT_EQ(info.subtype, MFVideoFormat_H264);
@@ -118,18 +131,30 @@ TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
   EXPECT_LE(info.frames, expected_frames + 2);
 }
 
-INSTANTIATE_TEST_SUITE_P(Fps, AcceptanceTest, ::testing::Values(15u, 24u, 30u, 60u));
+INSTANTIATE_TEST_SUITE_P(Fps, AcceptanceTest,
+                         ::testing::Combine(::testing::Values(15u, 24u, 30u, 60u),
+                                            ::testing::Bool()));
 
-TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
+namespace {
+
+struct StressUsage {
+  ProcessUsage before;  // After warm-up.
+  ProcessUsage after;
+  double first_half_mb = 0;
+  double second_half_mb = 0;
+};
+
+// Records 200 times in a row (100 ms each) and samples handles and memory.
+StressUsage RunStress(bool hardware) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   TempFile file(L"stress.mp4");
-  auto factory = std::make_shared<MonitorSessionFactory>(
-      std::make_shared<const Win32MonitorProvider>());
-  RecorderController controller(
-      [factory](const RecordingOptions& options) { return factory->Create(options); }, nullptr);
+  auto controller = MakeController();
+  RecordingOptions options{file.path(), 30};
+  options.hardware_encoder = hardware;
 
+  StressUsage usage;
   auto record = [&] {
-    auto outcome = RecordWithController(controller, file.path(), 30, 100ms);
+    auto outcome = RecordWithController(*controller, options, 100ms);
     if (auto error = std::get_if<RecorderError>(&outcome)) {
       ADD_FAILURE() << error->message;
       return false;
@@ -138,8 +163,10 @@ TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
   };
 
   // Warm up: the first sessions load codecs and driver state.
-  for (int i = 0; i < 5; ++i) ASSERT_TRUE(record());
-  const ProcessUsage before = CurrentUsage();
+  for (int i = 0; i < 5; ++i) {
+    if (!record()) return usage;
+  }
+  usage.before = CurrentUsage();
 
   // D3D and Media Foundation free memory lazily, so private memory swings by
   // a few hundred MB between samples. A leak shows up as steady growth across
@@ -149,23 +176,42 @@ TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
   double mb[kBlocks];
   for (int block = 0; block < kBlocks; ++block) {
     for (int i = 0; i < kPerBlock; ++i) {
-      ASSERT_TRUE(record()) << "block " << block << ", iteration " << i;
+      if (!record()) {
+        ADD_FAILURE() << "block " << block << ", iteration " << i;
+        return usage;
+      }
     }
     mb[block] = CurrentUsage().private_bytes / (1024.0 * 1024.0);
     std::printf("  after %3d recordings: %lu handles, %.0f MB\n",
                 (block + 1) * kPerBlock, CurrentUsage().handles, mb[block]);
   }
 
-  const ProcessUsage after = CurrentUsage();
-  EXPECT_LE(after.handles, before.handles + 50);
+  usage.after = CurrentUsage();
+  for (int b = 0; b < kBlocks / 2; ++b) usage.first_half_mb += mb[b] / (kBlocks / 2);
+  for (int b = kBlocks / 2; b < kBlocks; ++b) usage.second_half_mb += mb[b] / (kBlocks / 2);
+  std::printf("  mean memory: first half %.0f MB, second half %.0f MB\n", usage.first_half_mb,
+              usage.second_half_mb);
+  return usage;
+}
+
+}  // namespace
+
+TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
+  const StressUsage usage = RunStress(/*hardware=*/false);
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   // Compare the second half with the first half: a leak of even 1 MB per
   // recording would add 100 MB between the halves.
-  double first_half = 0, second_half = 0;
-  for (int b = 0; b < kBlocks / 2; ++b) first_half += mb[b] / (kBlocks / 2);
-  for (int b = kBlocks / 2; b < kBlocks; ++b) second_half += mb[b] / (kBlocks / 2);
-  std::printf("  mean memory: first half %.0f MB, second half %.0f MB\n",
-              first_half, second_half);
-  EXPECT_LT(second_half - first_half, 100.0);
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
+}
+
+// Report only: measures what the opt-in hardware encoder costs. Some drivers
+// (NVIDIA in the 0.1.0 tests) leak handles in their encoder MFT on every
+// recording, which is why hardware encoding is off by default.
+TEST(AcceptanceStressTest, DISABLED_HardwareEncoderLeakReport) {
+  const StressUsage usage = RunStress(/*hardware=*/true);
+  const long growth = static_cast<long>(usage.after.handles) - static_cast<long>(usage.before.handles);
+  std::printf("  hardware encoder: %+ld handles over 200 recordings (%.1f per recording)\n",
+              growth, growth / 200.0);
 }
 
 }  // namespace test
