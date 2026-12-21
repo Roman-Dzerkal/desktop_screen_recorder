@@ -66,10 +66,19 @@ Public types (`RecordingState`, `RecordingResult`, `RecorderException`/`Recorder
 
 ## Windows MVP v0.1.0 design (agreed, not yet implemented)
 
-Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C++/WinRT: Windows Graphics Capture (D3D11, free-threaded frame pool) → bounded frame queue (drop frames on overload, keep correct timestamps) → BGRA→NV12 conversion → Media Foundation Sink Writer. Code lives in `windows/src/`. Done: `recorder_error.h` (error codes must match the Dart enum), `capture_source.h` (`ICaptureSource`; a frame's texture is valid only inside the callback, so copy it), `d3d11_device`, `wgc_capture` (primary monitor). Still to do: `recording_session`, `mf_video_encoder`, `frame_converter`, `recorder_controller`. Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt`, and new tests to the test executable there. Hardware H.264 is not guaranteed, so fall back to the software encoder. Work happens on the `feature/windows-screen-recording` branch.
+Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C++/WinRT: Windows Graphics Capture (D3D11, free-threaded frame pool) → bounded frame queue (drop frames on overload, keep correct timestamps) → BGRA→NV12 conversion → Media Foundation Sink Writer. Code lives in `windows/src/`. Done:
+- `recorder_error.h`: error codes must match the Dart enum.
+- `capture_source.h`: `ICaptureSource`. A frame's texture is valid only inside the callback, so copy it.
+- `d3d11_device`: one device shared by capture and encoder, multithread-protected.
+- `wgc_capture`: primary monitor.
+- `video_encoder.h` + `mf_video_encoder`: `IVideoEncoder`; the Sink Writer gets RGB32 read back from the GPU and does BGRA→NV12 itself. It tries the hardware encoder first, then software. Sizes are rounded down to even. A separate `frame_converter` and a zero-copy GPU path are possible later optimizations behind the same interface.
+- `latest_frame_slot`: size-1 queue that keeps the newest frame.
+- `recording_session`: writes at a constant `fps` from a worker thread. It repeats the last frame on a static screen and skips frames when the encoder lags, so the video timeline matches wall-clock time. Frame 0 is always written.
+
+Still to do: `recorder_controller` (state machine and single-session rule) and the MethodChannel/EventChannel wiring in the plugin. Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt`, and new tests to the test executable there. Hardware H.264 is not guaranteed, so fall back to the software encoder. Work happens on the `feature/windows-screen-recording` branch.
 
 ## Notes
 
-- The plugin and its tests compile as **C++20** (`apply_plugin_settings` in `windows/CMakeLists.txt`). In C++17 mode C++/WinRT includes `<experimental/coroutine>`, which MSVC 14.5x rejects. The example's `apply_standard_settings` adds `/W4 /WX`, so warnings fail the build.
+- The plugin and its tests compile as **C++20** (`apply_plugin_settings` in `windows/CMakeLists.txt`). In C++17 mode C++/WinRT includes `<experimental/coroutine>`, which MSVC 14.5x rejects. The same function defines `NOMINMAX` and links the system libraries (D3D11, DXGI, WinRT, Media Foundation). Include `<mfidl.h>` before `<mfreadwrite.h>`. The example's `apply_standard_settings` adds `/W4 /WX`, so warnings fail the build.
 - `windows/CMakeLists.txt` sets `CMAKE_POLICY_VERSION_MINIMUM 3.5` before fetching googletest 1.11.0; this is needed for newer CMake versions — keep it.
 - `example/analysis_options.yaml` excludes `build/` and the platform directories from analysis.
