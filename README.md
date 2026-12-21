@@ -1,233 +1,303 @@
-# 🎥 Desktop Screen Recorder
+<div align="center">
 
-![Desktop Screen Recorder — native screen recording for Flutter desktop apps](https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png)
+# 🎬 Desktop Screen Recorder
 
-**Native desktop screen recording for Flutter.**
+**Native screen recording for Flutter desktop apps.**  
+Capture a Windows display, configure your recording, and save an MP4 — without bundling FFmpeg.
 
-An open-source Flutter plugin focused on bringing reliable, high-performance screen recording to desktop applications.
+[![pub.dev](https://img.shields.io/pub/v/desktop_screen_recorder?label=pub.dev&logo=dart&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder)
+[![pub points](https://img.shields.io/pub/points/desktop_screen_recorder?label=pub%20points&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder/score)
+[![likes](https://img.shields.io/pub/likes/desktop_screen_recorder?label=likes&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder/score)
+[![Windows](https://img.shields.io/badge/Windows-supported-0078D4?logo=windows&logoColor=white)](#platform-support)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Contributions welcome](https://img.shields.io/badge/Contributions-welcome-2ea44f)](#contributing)
 
-Built with a **Windows-first approach**, with the long-term goal of supporting Windows, macOS, and Linux through native platform implementations.
+<br>
 
-![Flutter](https://img.shields.io/badge/Flutter-Desktop-02569B?logo=flutter&logoColor=white)
-![Dart](https://img.shields.io/badge/Dart-Plugin-0175C2?logo=dart&logoColor=white)
-![Platform](https://img.shields.io/badge/Platform-Windows-blue)
-![Status](https://img.shields.io/badge/Status-Early_Release-yellow)
-![Contributions](https://img.shields.io/badge/Contributions-Welcome-brightgreen)
+<img src="doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows screen recording">
 
-> 🚀 **v0.2.0 — monitor selection and recording options (Windows)**
->
-> Records any monitor to MP4 (H.264) on Windows, with quality presets, cursor and border control and an opt-in hardware encoder. macOS and Linux are planned. See **Known limitations** below before using it in production.
+<sub>Windows screen recording today · macOS and Linux on the roadmap</sub>
 
-## ✨ Vision
+</div>
 
-Screen recording should feel like a natural part of a Flutter desktop application — without requiring developers to build and maintain complex native recording pipelines themselves.
+---
 
-Desktop Screen Recorder aims to provide:
+## At a Glance
 
-- 🎬 **Native screen capture** — powered by platform-specific APIs.
-- ⚡ **Performance-focused recording** — designed to minimize unnecessary overhead.
-- 📦 **MP4 output** — with H.264 video encoding.
-- 🎛️ **Simple Flutter API** — start, stop, and configure recordings from Dart.
-- 🖥️ **Cross-platform architecture** — Windows first, macOS and Linux planned.
-- 🔓 **Open-source development** — transparent progress and community contributions.
+| 🖥️ Display capture | 🎞️ Video output | ⚡ Encoding | 🎛️ Recording controls |
+|:---:|:---:|:---:|:---:|
+| Select any connected monitor | MP4 / H.264 | Software or opt-in hardware | FPS, quality, cursor, border |
 
-## 🖥️ Platform Support
+**Built on Windows Graphics Capture, Direct3D 11, and Media Foundation.** No FFmpeg executable or bundled encoder binaries required.
 
-| Platform | Status |
-|---|---|
-| 🪟 Windows | ✅ Available (v0.2.0) |
-| 🍎 macOS | 📋 Planned |
-| 🐧 Linux | 📋 Planned |
+> [!IMPORTANT]
+> **v0.2.0 supports Windows screen recording only.** macOS and Linux implementations are planned, not available. Audio, window capture, and region capture are not supported yet.
 
-The initial implementation targets Windows using native technologies such as **Windows Graphics Capture**, **Direct3D 11**, and **Media Foundation**.
+## Contents
 
-## ✅ Features (v0.2.0, Windows)
+- [See It in Action](#see-it-in-action)
+- [Why Desktop Screen Recorder?](#why-desktop-screen-recorder)
+- [Quick Start](#quick-start)
+- [Recording Options](#recording-options)
+- [Platform Support](#platform-support)
+- [How It Works](#how-it-works)
+- [Known Limitations](#known-limitations)
+- [Roadmap](#roadmap)
+- [Development & Testing](#development--testing)
+- [Contributing](#contributing)
 
-- 🖥️ Records **any connected monitor** at its native resolution (odd sizes are rounded down to even). `getMonitors()` lists monitors with their name, position and size; the primary monitor is the default.
-- 🎬 **MP4 / H.264** output through Media Foundation — no FFmpeg or other bundled binaries.
-- ⏱️ **Constant frame rate**: 15, 24, 30 or 60 fps. The last frame is repeated on a static screen and frames are skipped when the encoder lags, so the video length matches the real recording time.
-- 🎚️ **Quality presets** `low`, `medium`, `high` (about 5, 9 and 16 Mbit/s at 1080p30).
-- 🖱️ **Mouse cursor** on or off (Windows 10 2004+).
-- 🟨 **Hide the yellow capture border** (Windows 11).
-- ⚡ **Opt-in hardware H.264 encoder** with automatic fallback to software — about 2.5× less CPU.
-- 🔁 **Recording states** (`idle`, `starting`, `recording`, `stopping`, `error`) as a `Stream`.
-- 🧯 **Typed errors** — `RecorderException` with a `RecorderErrorCode`; a failure during recording is reported on the state stream and the session is released automatically.
-- ✅ `stopRecording()` completes only after the MP4 is finalized and returns its path, duration and size.
-- 🧪 Covered by Dart unit tests, native Google Test tests and an end-to-end integration test; checked with 200 sequential recordings for handle and memory leaks.
+---
 
-## ⚠️ Known limitations
+## See It in Action
 
-- **Windows only** (Windows 10 version 1903 or later). On macOS and Linux every call fails with `RecorderErrorCode.unsupportedPlatform`.
-- **One monitor per recording** — no window or region capture yet, and the output always has the monitor's resolution.
-- **No audio** — video only.
-- **Software H.264 encoder by default.** At 1080p it uses roughly half a CPU core at 15–30 fps and about one core at 60 fps, more when the screen changes a lot. The hardware encoder (`hardwareEncoder: true`) uses about 2.5× less CPU, but the NVIDIA driver leaks about 5 OS handles per recording — fine for a few recordings per session, not for an app that records around the clock.
-- The bitrate is an average over a few seconds: very short recordings (1–2 s) can be up to twice as large as the preset suggests.
-- Frames are copied through system memory before encoding (no zero-copy GPU path yet).
-- The yellow capture border can only be hidden on Windows 11; the cursor setting needs Windows 10 version 2004 or later. On older versions these options are ignored.
-- One recording at a time per process.
-- Unplugging a monitor during a recording has not been tested manually yet.
+The [Flutter example application](example/) lets you select a monitor, configure recording quality and encoding, and start or stop an MP4 recording.
 
-## 🗺️ Roadmap
+<!-- Add a real capture of the example app here when available.
+<div align="center">
+  <img src="doc/demo.webp" width="850" alt="Desktop Screen Recorder Flutter example recording a Windows display">
+  <br><sub>Live Windows recording demo — captured from the example application.</sub>
+</div>
+-->
 
-### Phase 1 — Windows MVP
-
-- [x] Capture the primary display
-- [x] Encode video using H.264
-- [x] Save recordings as MP4
-- [x] Start and stop recording from Flutter
-- [x] Configurable frame rate
-- [x] Recording states and error handling
-- [x] Functional Flutter example application
-
-### Phase 2 — Extended Recording Features
-
-- [x] Select a specific monitor
-- [ ] Capture individual application windows
-- [ ] Capture a screen region
-- [ ] System audio and microphone recording
-- [ ] Pause and resume
-- [x] Show or hide the mouse cursor
-- [x] Capture without the Windows 11 yellow border
-- [x] Configure recording quality
-- [ ] Limit the output resolution
-- [x] Opt-in hardware H.264 encoder
-- [ ] Zero-copy GPU encoding to reduce CPU usage
-- [ ] Expand automated testing
-
-### Phase 3 — Cross-Platform Support
-
-- [ ] macOS implementation
-- [ ] Linux implementation
-- [ ] Unified cross-platform API
-
-### Later
-
-- [ ] Webcam overlay
-- [ ] HEVC (H.265) output
-
-*The roadmap represents current development goals and may evolve.*
-
-## 🚀 Usage
-
-```dart
-final recorder = DesktopScreenRecorder();
-
-recorder.states.listen((state) => print('State: $state'));
-
-final monitors = await recorder.getMonitors(); // primary first
-
-await recorder.startRecording(
-  RecordingOptions(
-    outputPath: r'C:\Videos\recording.mp4',
-    fps: 30,                          // 15, 24, 30 or 60
-    monitorId: monitors.first.id,     // null = primary monitor
-    quality: VideoQuality.high,       // low, medium (default), high
-    showCursor: true,
-    showBorder: false,                // Windows 11 only
-    hardwareEncoder: false,           // opt-in, see Known limitations
-  ),
-);
-
-final result = await recorder.stopRecording();
-print('${result.path}: ${result.duration}, ${result.width}x${result.height}');
-```
-
-Errors are thrown as `RecorderException` with a typed `code` (for example `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `captureUnavailable`).
-
-**Upgrading from 0.1.0:** `startRecording(outputPath: path, fps: 30)` became `startRecording(RecordingOptions(outputPath: path, fps: 30))`.
-
-## 📦 Installation
-
-The package is available on [pub.dev](https://pub.dev/packages/desktop_screen_recorder).
-
-```bash
-flutter pub add desktop_screen_recorder
-```
-
-**Note:** Version 0.2.0 supports Windows only. Earlier versions (0.0.1) were an empty plugin skeleton without a recording API.
-
-## 🛠️ Development
-
-Clone the repository:
-
-```bash
-git clone https://github.com/Roman-Dzerkal/desktop_screen_recorder.git
-cd desktop_screen_recorder
-```
-
-Install dependencies:
-
-```bash
-flutter pub get
-```
-
-Run the example application on Windows:
+**Want to try it now?** On Windows, run:
 
 ```bash
 cd example
 flutter run -d windows
 ```
 
-### Requirements (Windows)
+*A real demo GIF/video will be added here. No simulated recording footage is presented as a working demo.*
 
-- Windows 10 version 1903 or later (required by Windows Graphics Capture).
-- Visual Studio with the **Desktop development with C++** workload and a Windows 10/11 SDK (developed with Visual Studio 2026).
-- **Developer Mode** enabled — Flutter needs symlink support to build plugins:
-  `start ms-settings:developers`
+---
 
-### Running tests
+## Why Desktop Screen Recorder?
 
-Dart unit tests:
+- **Native Windows capture.** Uses Windows Graphics Capture and Direct3D 11 rather than a command-line screen recorder.
+- **Pick your display.** Discover connected monitors with `getMonitors()` and record the one you choose.
+- **Control the output.** Record H.264 video in MP4 at **15, 24, 30, or 60 FPS**, with three quality presets.
+- **Choose your encoder.** Software encoding by default, with optional hardware H.264 encoding and software fallback.
+- **Customize the capture.** Include or hide the cursor and request capture-border removal on supported Windows versions.
+- **Flutter-friendly lifecycle.** Start and stop from Dart, observe recording states, and handle typed errors.
+
+---
+
+## Quick Start
+
+### 1. Install
 
 ```bash
-flutter test
+flutter pub add desktop_screen_recorder
 ```
 
-End-to-end test that records the real screen through the plugin:
+### 2. Record a monitor
+
+```dart
+import 'package:desktop_screen_recorder/desktop_screen_recorder.dart';
+
+Future<void> recordScreen() async {
+  final recorder = DesktopScreenRecorder();
+
+  // Listen for idle, starting, recording, stopping, and error states.
+  final subscription = recorder.states.listen((state) {
+    print('Recorder state: $state');
+  });
+
+  try {
+    final monitors = await recorder.getMonitors();
+
+    await recorder.startRecording(
+      RecordingOptions(
+        outputPath: r'C:\Videos\recording.mp4',
+        monitorId: monitors.first.id,
+        fps: 30,
+        quality: VideoQuality.high,
+        showCursor: true,
+        showBorder: true,
+        hardwareEncoder: false,
+      ),
+    );
+
+    // Later, when you want to finish recording:
+    final result = await recorder.stopRecording();
+    print('Saved to ${result.path}');
+    print('Duration: ${result.duration}');
+    print('Resolution: ${result.width}x${result.height}');
+  } on RecorderException catch (error) {
+    print('Recording failed: ${error.code}');
+  } finally {
+    await subscription.cancel();
+  }
+}
+```
+
+> `outputPath` must point to a writable destination. The example above assumes `C:\Videos` already exists. In a real application, choose an appropriate output directory.
+
+`stopRecording()` returns after the MP4 has been finalized, with the file path, duration, and dimensions.
+
+**Upgrading from v0.1.0?** The recording API now accepts a `RecordingOptions` object:
+
+```dart
+// v0.1.0
+await recorder.startRecording(outputPath: path, fps: 30);
+
+// v0.2.0
+await recorder.startRecording(
+  RecordingOptions(outputPath: path, fps: 30),
+);
+```
+
+---
+
+## Recording Options
+
+| Option | Purpose | Values / behavior |
+|---|---|---|
+| `outputPath` | Destination MP4 file | Writable file path |
+| `monitorId` | Display to record | Monitor ID from `getMonitors()`; omitted = primary |
+| `fps` | Output frame rate | `15`, `24`, `30`, `60` |
+| `quality` | Video bitrate preset | `VideoQuality.low`, `.medium` (default), `.high` |
+| `showCursor` | Include mouse pointer | `true` / `false`; Windows 10 2004+ |
+| `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11 |
+| `hardwareEncoder` | Request hardware H.264 | `false` by default; falls back to software |
+
+At **1080p / 30 FPS**, the current quality presets target approximately **5 / 9 / 16 Mbit/s** (low / medium / high). Actual file sizes depend on content and recording duration.
+
+### Monitor discovery
+
+```dart
+final monitors = await recorder.getMonitors();
+
+for (final monitor in monitors) {
+  print('${monitor.name}: ${monitor.id}');
+}
+```
+
+The monitor list includes display names, positions, and dimensions. The primary monitor is listed first.
+
+### Recording states & errors
+
+The `states` stream reports `idle`, `starting`, `recording`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, and `captureUnavailable`.
+
+---
+
+## Platform Support
+
+| Platform | Status | Notes |
+|---|---|---|
+| **Windows** | ✅ Available | Windows 10 version 1903+; feature availability varies by Windows version |
+| **macOS** | 🗓️ Planned | Native implementation not yet available |
+| **Linux** | 🗓️ Planned | Native implementation not yet available |
+
+On unsupported platforms, recording calls report `RecorderErrorCode.unsupportedPlatform`.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A[Flutter / Dart API] --> B[Windows native plugin]
+    B --> C[Windows Graphics Capture]
+    C --> D[Direct3D 11]
+    D --> E[Media Foundation]
+    E --> F[H.264 / MP4 file]
+```
+
+The Windows backend captures a selected monitor, processes frames through a Direct3D 11-based pipeline, and writes H.264 video using Media Foundation.
+
+The current implementation copies frames through system memory before encoding; a zero-copy GPU path remains a future optimization.
+
+---
+
+## Known Limitations
+
+This is an early-stage native recording library. Please review these constraints before using it in production:
+
+- **Video only:** no microphone or system audio.
+- **One monitor per recording:** no individual window or custom region capture; one active recording per process.
+- **Output resolution:** matches the selected monitor's native dimensions (odd dimensions are rounded down to even).
+- **Windows feature differences:** cursor control requires Windows 10 version 2004+; hiding the capture border requires Windows 11. Older systems ignore unsupported options.
+- **Software encoding is the default.** CPU consumption increases with frame rate, resolution, and screen activity.
+- **Hardware encoding caveat:** testing identified an NVIDIA driver-related leak of approximately five OS handles per recording when hardware encoding is enabled. Avoid repeated, unattended recording sessions with this option until the issue is resolved.
+- **Bitrate is an average**, not a strict per-second limit; very short clips may be larger than expected.
+- **Monitor disconnection during capture** has not yet been manually validated.
+
+The recorder maintains a constant output frame rate by repeating the last frame when the display is static and skipping frames if the encoder falls behind.
+
+---
+
+## Roadmap
+
+| Milestone | Status |
+|---|---|
+| Windows MP4 / H.264 screen recording | ✅ |
+| FPS and quality controls | ✅ |
+| Multi-monitor selection | ✅ |
+| Cursor and capture-border options | ✅ |
+| Optional hardware H.264 encoding | ✅ |
+| Window and region capture | Planned |
+| Microphone and system audio | Planned |
+| Pause and resume | Planned |
+| Output resolution controls | Planned |
+| Zero-copy GPU encoding | Planned |
+| macOS and Linux backends | Planned |
+
+The roadmap is directional and may change as the project evolves.
+
+---
+
+## Development & Testing
+
+### Requirements
+
+Windows 10 version 1903 or later, Flutter, Visual Studio with **Desktop development with C++**, and a Windows 10/11 SDK. Enable Windows Developer Mode if Flutter requires symlink support.
+
+### Run the example
 
 ```bash
+git clone https://github.com/Roman-Dzerkal/desktop_screen_recorder.git
+cd desktop_screen_recorder/example
+flutter pub get
+flutter run -d windows
+```
+
+### Run tests
+
+```bash
+# Dart unit tests (from the repository root)
+flutter test
+
+# Real-screen integration tests (from example/)
 cd example
 flutter test integration_test -d windows
 ```
 
-Native Windows tests (Google Test) are built together with the example app:
-
-```bash
-cd example
-flutter build windows --debug
-build\windows\x64\plugins\desktop_screen_recorder\Debug\desktop_screen_recorder_test.exe
-```
-
-Some native tests record the real primary monitor, so run them in an interactive desktop session.
-
-## 🤝 Collaboration & Contributions
-
-**I'm actively looking for developers who would like to collaborate on this project!**
-
-Whether you're experienced with Flutter, Dart, C++, Windows APIs, video encoding, or desktop development, your ideas and contributions are welcome.
-
-There are several ways to get involved:
-
-- Contribute native platform implementations.
-- Help design and improve the public Flutter API.
-- Review code and suggest architectural improvements.
-- Improve performance, stability, and testing.
-- Report bugs, propose features, or improve documentation.
-
-If you're interested in building this project together, feel free to [open an issue](https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues) or start a discussion through the repository.
-
-**Let's make desktop screen recording easier for Flutter developers. 🚀**
-
-## ⭐ Support the Project
-
-If you find this project interesting or useful, consider giving it a ⭐ on GitHub.
-
-It helps other Flutter developers discover the project and supports its growth.
-
-## 📄 License
-
-See the repository's LICENSE file for licensing details.
+Native Google Test coverage and repeated-recording stress tests are also part of the Windows development workflow. Tests that capture the screen require an interactive desktop session.
 
 ---
 
+## Contributing
+
+**I'm open to collaboration!** 🤝
+
+If you work with Flutter, Dart, C++, Windows APIs, graphics capture, video encoding, or desktop tooling, I'd love to hear your ideas.
+
+Contributions are welcome in native backends, performance, API design, testing, documentation, and platform support.
+
+[Open an issue](https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues) to discuss a feature, report a bug, or propose a collaboration.
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+
+<div align="center">
+
 **Built for the Flutter desktop community.**
+
+[pub.dev](https://pub.dev/packages/desktop_screen_recorder) · [Issues](https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues) · [GitHub](https://github.com/Roman-Dzerkal/desktop_screen_recorder)
+
+⭐ If this project is useful to you, consider starring the repository.
+
+</div>
