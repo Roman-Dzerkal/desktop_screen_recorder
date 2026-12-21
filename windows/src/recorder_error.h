@@ -22,6 +22,7 @@ enum class ErrorCode {
   kInvalidFps,
   kRecordingFailed,
   kFinalizationFailed,
+  kMonitorNotFound,
 };
 
 // Name sent to Dart as PlatformException.code. Must match the Dart enum.
@@ -37,6 +38,7 @@ inline const char* ErrorCodeName(ErrorCode code) {
     case ErrorCode::kInvalidFps: return "invalidFps";
     case ErrorCode::kRecordingFailed: return "recordingFailed";
     case ErrorCode::kFinalizationFailed: return "finalizationFailed";
+    case ErrorCode::kMonitorNotFound: return "monitorNotFound";
   }
   return "unknown";
 }

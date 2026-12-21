@@ -44,6 +44,5 @@ class RecordingResult {
   int get hashCode => Object.hash(path, duration, width, height);
 
   @override
-  String toString() =>
-      'RecordingResult(path: $path, duration: $duration, ${width}x$height)';
+  String toString() => 'RecordingResult(path: $path, duration: $duration, ${width}x$height)';
 }

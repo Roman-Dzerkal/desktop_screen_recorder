@@ -107,8 +107,10 @@ final recorder = DesktopScreenRecorder();
 recorder.states.listen((state) => print('State: $state'));
 
 await recorder.startRecording(
-  outputPath: r'C:\Videos\recording.mp4',
-  fps: 30, // 15, 24, 30 or 60
+  const RecordingOptions(
+    outputPath: r'C:\Videos\recording.mp4',
+    fps: 30, // 15, 24, 30 or 60
+  ),
 );
 
 final result = await recorder.stopRecording();

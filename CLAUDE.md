@@ -55,16 +55,17 @@ Standard federated-style plugin layering, all in one package:
 
 Adding a method means touching all layers: platform interface → method channel impl → public API → each native handler (same channel name and method string), plus the mock in `test/desktop_screen_recorder_test.dart` (it `implements` the platform interface, so it breaks when methods are added).
 
-Public types (`RecordingState`, `RecordingResult`, `RecorderException`/`RecorderErrorCode`) live in `lib/src/` and are re-exported from `lib/desktop_screen_recorder.dart`. Output path (`.mp4`) and FPS (`DesktopScreenRecorder.supportedFps`) are validated in Dart before reaching the platform.
+Public types (`RecordingOptions`, `Monitor`, `VideoQuality`, `RecordingState`, `RecordingResult`, `RecorderException`/`RecorderErrorCode`) live in `lib/src/` and are re-exported from `lib/desktop_screen_recorder.dart`. `startRecording` takes one `RecordingOptions`; `lib/src/validation/recording_options_validator.dart` checks the output path (`.mp4`), FPS (`RecordingOptions.supportedFps`) and a non-empty `monitorId` in Dart before they reach the platform.
 
 ### Channel contract (native side must implement)
 
 - MethodChannel `desktop_screen_recorder`:
-  - `startRecording` — args `{outputPath: String, fps: int}`; complete once the state is `recording`.
+  - `getMonitors` — return a list of `{id: String, name: String, x: int, y: int, width: int, height: int, isPrimary: bool}` in physical pixels. `id` is the GDI device name (`\\.\DISPLAY1`).
+  - `startRecording` — args `{outputPath: String, fps: int, monitorId: String?, showCursor: bool, showBorder: bool, quality: low|medium|high, hardwareEncoder: bool}` (`monitorId` null = primary monitor); complete once the state is `recording`. An unknown `monitorId` fails with `monitorNotFound`.
   - `stopRecording` — return `{path: String, durationMicros: int, width: int, height: int}`; complete only after the MP4 is finalized. `durationMicros` is the video timeline length, not wall-clock time.
   - `getState` — return a state name: `idle | starting | recording | stopping | error`.
 - EventChannel `desktop_screen_recorder/states` — emits state names; failures are sent as stream errors.
-- Errors: `PlatformException` whose `code` is a `RecorderErrorCode` name (`alreadyRecording`, `notRecording`, `captureUnavailable`, `encoderUnavailable`, `fileAccessDenied`, `recordingFailed`, `finalizationFailed`, ...); put diagnostics such as the HRESULT in `details`. Unknown codes map to `unknown`; a missing native method maps to `unsupportedPlatform`.
+- Errors: `PlatformException` whose `code` is a `RecorderErrorCode` name (`alreadyRecording`, `notRecording`, `captureUnavailable`, `encoderUnavailable`, `fileAccessDenied`, `recordingFailed`, `finalizationFailed`, `monitorNotFound`, ...); put diagnostics such as the HRESULT in `details`. Unknown codes map to `unknown`; a missing native method maps to `unsupportedPlatform`.
 
 ## Windows MVP v0.1.0 design
 

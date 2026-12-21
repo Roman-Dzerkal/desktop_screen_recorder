@@ -1,42 +1,38 @@
 import 'desktop_screen_recorder_platform_interface.dart';
 import 'src/enums/recording_state.dart';
 import 'src/exceptions/recorder_exception.dart';
+import 'src/models/monitor.dart';
+import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
+import 'src/validation/recording_options_validator.dart';
 
 export 'src/enums/recording_state.dart';
+export 'src/enums/video_quality.dart';
 export 'src/exceptions/recorder_exception.dart';
+export 'src/models/monitor.dart';
+export 'src/models/recording_options.dart';
 export 'src/models/recording_result.dart';
 
 /// Records the screen into an MP4 (H.264) file.
 ///
 /// Only one recording session can be active per process.
 class DesktopScreenRecorder {
-  /// Target frame rates accepted by [startRecording].
-  static const Set<int> supportedFps = {15, 24, 30, 60};
-
   static DesktopScreenRecorderPlatform get _platform => DesktopScreenRecorderPlatform.instance;
 
-  /// Starts recording the primary monitor into [outputPath] (`.mp4`).
+  /// Monitors that can be recorded. Pass a [Monitor.id] as
+  /// [RecordingOptions.monitorId].
+  Future<List<Monitor>> getMonitors() => _platform.getMonitors();
+
+  /// Starts a recording described by [options].
   ///
-  /// [fps] is the target frame rate of the output video, one of
-  /// [supportedFps]. It is not a guarantee of unique captured frames.
-  ///
-  /// Throws [RecorderException] on failure, e.g. with
+  /// Completes once the recording is running. Throws [RecorderException] on
+  /// failure, e.g. with [RecorderErrorCode.invalidOutputPath] or
+  /// [RecorderErrorCode.invalidFps] for invalid options,
+  /// [RecorderErrorCode.monitorNotFound] for an unknown monitor or
   /// [RecorderErrorCode.alreadyRecording] if a recording is active.
-  Future<void> startRecording({required String outputPath, int fps = 30}) async {
-    if (outputPath.trim().isEmpty || !outputPath.toLowerCase().endsWith('.mp4')) {
-      throw RecorderException(
-        RecorderErrorCode.invalidOutputPath,
-        'Output path must be a non-empty path to an .mp4 file: "$outputPath".',
-      );
-    }
-    if (!supportedFps.contains(fps)) {
-      throw RecorderException(
-        RecorderErrorCode.invalidFps,
-        'FPS $fps is not supported. Use one of $supportedFps.',
-      );
-    }
-    await _platform.startRecording(outputPath: outputPath, fps: fps);
+  Future<void> startRecording(RecordingOptions options) async {
+    validateRecordingOptions(options);
+    await _platform.startRecording(options);
   }
 
   /// Stops the active recording and returns the finalized file.

@@ -2,6 +2,8 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'desktop_screen_recorder_method_channel.dart';
 import 'src/enums/recording_state.dart';
+import 'src/models/monitor.dart';
+import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
 
 abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
@@ -25,10 +27,16 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
     _instance = instance;
   }
 
-  /// Starts recording the primary monitor into an MP4 file at [outputPath].
+  /// Returns the monitors that can be recorded.
+  Future<List<Monitor>> getMonitors() {
+    throw UnimplementedError('getMonitors() has not been implemented.');
+  }
+
+  /// Starts recording into an MP4 file as described by [options], which have
+  /// already been validated.
   ///
   /// Completes when the session has entered [RecordingState.recording].
-  Future<void> startRecording({required String outputPath, required int fps}) {
+  Future<void> startRecording(RecordingOptions options) {
     throw UnimplementedError('startRecording() has not been implemented.');
   }
 

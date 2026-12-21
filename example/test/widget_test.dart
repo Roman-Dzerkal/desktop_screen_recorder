@@ -26,8 +26,11 @@ class FakeRecorderPlatform
   Future<RecordingState> getState() async => _state;
 
   @override
-  Future<void> startRecording({required String outputPath, required int fps}) async {
-    startedFps = fps;
+  Future<List<Monitor>> getMonitors() async => const [];
+
+  @override
+  Future<void> startRecording(RecordingOptions options) async {
+    startedFps = options.fps;
     _set(RecordingState.recording);
   }
 

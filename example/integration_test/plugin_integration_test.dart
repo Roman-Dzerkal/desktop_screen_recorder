@@ -24,7 +24,7 @@ void main() {
     final path = '${directory.path}\\recording.mp4';
 
     expect(await recorder.getState(), RecordingState.idle);
-    await recorder.startRecording(outputPath: path, fps: 30);
+    await recorder.startRecording(RecordingOptions(outputPath: path));
     expect(await recorder.getState(), RecordingState.recording);
 
     await Future<void>.delayed(const Duration(seconds: 2));
@@ -46,24 +46,24 @@ void main() {
     expect(await recorder.getState(), RecordingState.idle);
   });
 
-  testWidgets('reports typed errors',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+  testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
     final recorder = DesktopScreenRecorder();
 
     await expectLater(
       recorder.stopRecording(),
-      throwsA(isA<RecorderException>()
-          .having((e) => e.code, 'code', RecorderErrorCode.notRecording)),
+      throwsA(
+          isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.notRecording)),
     );
     await expectLater(
-      recorder.startRecording(outputPath: '${directory.path}\\missing\\a.mp4'),
+      recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\missing\\a.mp4')),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.invalidOutputPath)),
     );
     expect(await recorder.getState(), RecordingState.error);
 
     // A new recording is possible after an error.
-    await recorder.startRecording(outputPath: '${directory.path}\\ok.mp4');
+    await recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\ok.mp4'));
     await recorder.stopRecording();
   });
 }
