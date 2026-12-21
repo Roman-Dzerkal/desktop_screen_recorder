@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 
+#include "bitrate_policy.h"
 #include "recorder_error.h"
 
 namespace desktop_screen_recorder {
@@ -12,12 +13,14 @@ namespace desktop_screen_recorder {
 struct RecordingOptions {
   std::wstring output_path;
   uint32_t fps;
-  // The fields below are used by the session factory to set up the capture
-  // source; the session itself ignores them.
+  // Used by the session factory to set up the capture source; the session
+  // itself ignores them.
   // MonitorInfo::id of the display to record; empty for the primary one.
   std::wstring monitor_id;
   bool show_cursor = true;
   bool show_border = true;  // Hiding it is best effort (Windows 11+).
+  // Used by the session to pick the encoder bitrate.
+  VideoQuality quality = VideoQuality::kMedium;
 };
 
 struct RecordingSummary {

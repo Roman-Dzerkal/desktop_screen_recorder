@@ -38,6 +38,7 @@ class _RecorderPageState extends State<RecorderPage> {
   String? _monitorId; // null = primary monitor.
   bool _showCursor = true;
   bool _showBorder = true;
+  VideoQuality _quality = VideoQuality.medium;
   RecordingResult? _result;
   String? _error;
 
@@ -95,6 +96,7 @@ class _RecorderPageState extends State<RecorderPage> {
           monitorId: _monitorId,
           showCursor: _showCursor,
           showBorder: _showBorder,
+          quality: _quality,
         ),
       );
     } on RecorderException catch (e) {
@@ -171,6 +173,23 @@ class _RecorderPageState extends State<RecorderPage> {
                   selected: {_fps},
                   onSelectionChanged:
                       _canStart ? (selection) => setState(() => _fps = selection.first) : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Text('Quality: '),
+                const SizedBox(width: 8),
+                SegmentedButton<VideoQuality>(
+                  key: const Key('quality'),
+                  segments: [
+                    for (final quality in VideoQuality.values)
+                      ButtonSegment(value: quality, label: Text(quality.name)),
+                  ],
+                  selected: {_quality},
+                  onSelectionChanged:
+                      _canStart ? (selection) => setState(() => _quality = selection.first) : null,
                 ),
               ],
             ),

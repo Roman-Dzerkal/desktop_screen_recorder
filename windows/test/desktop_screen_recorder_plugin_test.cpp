@@ -161,6 +161,28 @@ TEST_F(PluginTest, StartRecordingPassesCursorAndBorderOptions) {
   EXPECT_FALSE(control_->last_options.show_border);
 }
 
+TEST_F(PluginTest, StartRecordingPassesQuality) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  const std::pair<const char*, VideoQuality> cases[] = {
+      {"low", VideoQuality::kLow},
+      {"high", VideoQuality::kHigh},
+      {"medium", VideoQuality::kMedium},
+      {"ultra", VideoQuality::kMedium},  // Unknown names fall back to medium.
+  };
+  for (const auto& [name, quality] : cases) {
+    SCOPED_TRACE(name);
+    args[EncodableValue("quality")] = EncodableValue(name);
+    ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+    EXPECT_EQ(control_->last_options.quality, quality);
+    ASSERT_TRUE(Call("stopRecording").success);
+  }
+
+  args.erase(EncodableValue("quality"));
+  control_->last_options.quality = VideoQuality::kHigh;
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_EQ(control_->last_options.quality, VideoQuality::kMedium) << "Absent means medium";
+}
+
 TEST_F(PluginTest, InvalidMonitorIdIsMonitorNotFound) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
   args[EncodableValue("monitorId")] = EncodableValue(42);

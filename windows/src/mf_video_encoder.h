@@ -50,6 +50,7 @@ class MfVideoEncoder final : public IVideoEncoder {
   uint32_t width_ = 0;
   uint32_t height_ = 0;
   uint32_t fps_ = 0;
+  uint32_t bitrate_ = 0;
   bool allow_hardware_;
 };
 

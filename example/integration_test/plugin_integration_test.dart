@@ -82,6 +82,19 @@ void main() {
     expect(File(path).lengthSync(), greaterThan(0));
   });
 
+  testWidgets('records at every quality preset', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
+    final recorder = DesktopScreenRecorder();
+    for (final quality in VideoQuality.values) {
+      final path = '${directory.path}\\quality_${quality.name}.mp4';
+      await recorder.startRecording(RecordingOptions(outputPath: path, quality: quality));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final result = await recorder.stopRecording();
+      expect(result.duration.inMilliseconds, greaterThan(0), reason: quality.name);
+      expect(File(path).lengthSync(), greaterThan(0), reason: quality.name);
+    }
+  });
+
   testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();

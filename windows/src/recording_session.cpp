@@ -28,7 +28,8 @@ void RecordingSession::Start(const RecordingOptions& options,
   slot_ = std::make_unique<LatestFrameSlot>(device_, capture_->width(),
                                             capture_->height());
   video_size_ = encoder_->Open(
-      {options.output_path, capture_->width(), capture_->height(), fps_});
+      {options.output_path, capture_->width(), capture_->height(), fps_,
+       BitrateFor(options.quality, capture_->width(), capture_->height(), fps_)});
 
   capture_->Start([this](const CapturedFrame& frame) { slot_->Put(frame); },
                   [this](const RecorderError& error) { Fail(error); });

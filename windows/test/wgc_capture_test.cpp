@@ -183,8 +183,11 @@ std::vector<uint8_t> CaptureSquare(bool show_cursor, POINT center, int size) {
 
 }  // namespace
 
-// Moves the mouse to the middle of the primary monitor for a moment.
+// Moves the mouse to the middle of the primary monitor for a moment. Skips
+// instead of failing when the desktop is in use (mouse moved, screen
+// animating).
 TEST_F(WgcCaptureTest, ShowCursorControlsWhetherTheCursorIsDrawn) {
+  constexpr int kCursorSquare = 64;
   // Physical pixels, matching the captured frames.
   const DPI_AWARENESS_CONTEXT saved_awareness =
       SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -192,21 +195,33 @@ TEST_F(WgcCaptureTest, ShowCursorControlsWhetherTheCursorIsDrawn) {
   GetMonitorInfoW(WgcCapture::PrimaryMonitor(), &info);
   const POINT center = {(info.rcMonitor.right - info.rcMonitor.left) / 2,
                         (info.rcMonitor.bottom - info.rcMonitor.top) / 2};
+  const POINT target = {info.rcMonitor.left + center.x, info.rcMonitor.top + center.y};
   POINT saved = {};
   GetCursorPos(&saved);
-  SetCursorPos(info.rcMonitor.left + center.x, info.rcMonitor.top + center.y);
-  std::this_thread::sleep_for(200ms);
 
+  // Puts the cursor in the middle before each capture and notes whether
+  // anyone moved the mouse away while the frame was taken.
+  bool cursor_moved = false;
+  auto capture_at_center = [&](bool show_cursor) {
+    SetCursorPos(target.x, target.y);
+    std::this_thread::sleep_for(100ms);
+    auto pixels = CaptureSquare(show_cursor, center, kCursorSquare);
+    POINT now = {};
+    GetCursorPos(&now);
+    if (now.x != target.x || now.y != target.y) cursor_moved = true;
+    return pixels;
+  };
+
+  const auto without_a = capture_at_center(false);
+  const auto without_b = capture_at_center(false);
+  const auto with = capture_at_center(true);
   CURSORINFO cursor = {sizeof(cursor)};
   const bool visible = GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING);
-  constexpr int kSize = 64;
-  const auto without_a = CaptureSquare(false, center, kSize);
-  const auto without_b = CaptureSquare(false, center, kSize);
-  const auto with = CaptureSquare(true, center, kSize);
   SetCursorPos(saved.x, saved.y);
   if (saved_awareness) SetThreadDpiAwarenessContext(saved_awareness);
 
   if (!visible) GTEST_SKIP() << "The mouse cursor is hidden.";
+  if (cursor_moved) GTEST_SKIP() << "The mouse was moved during the test.";
   ASSERT_FALSE(without_a.empty());
   ASSERT_FALSE(with.empty());
   if (without_a != without_b) GTEST_SKIP() << "The screen under the cursor keeps changing.";

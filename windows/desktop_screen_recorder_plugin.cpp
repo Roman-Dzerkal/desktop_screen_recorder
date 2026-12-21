@@ -164,6 +164,13 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
     result->Error(ErrorCodeName(ErrorCode::kInvalidFps), "Missing or invalid argument: fps.");
     return;
   }
+  // Absent means medium. An unknown name (from a newer Dart side) also falls
+  // back to medium instead of failing the recording.
+  const EncodableValue* quality_value = Find(*map, "quality");
+  const auto* quality_name = quality_value ? std::get_if<std::string>(quality_value) : nullptr;
+  const VideoQuality quality = quality_name
+                                   ? ParseVideoQuality(*quality_name).value_or(VideoQuality::kMedium)
+                                   : VideoQuality::kMedium;
   if (monitor_value && !monitor_value->IsNull() && (!monitor_id || monitor_id->empty())) {
     result->Error(ErrorCodeName(ErrorCode::kMonitorNotFound),
                   "Invalid argument: monitorId must be a non-empty string or null.");
@@ -173,7 +180,8 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   controller_->Start(
       {Utf8ToWide(*path), static_cast<uint32_t>(*fps),
        monitor_id ? Utf8ToWide(*monitor_id) : std::wstring(),
-       AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true)},
+       AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true),
+       quality},
       [this, result](std::optional<RecorderError> error) {
         dispatcher_->Post([result, error = std::move(error)] {
           if (error) {
