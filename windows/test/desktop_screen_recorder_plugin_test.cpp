@@ -147,6 +147,20 @@ TEST_F(PluginTest, StartRecordingPassesMonitorIdToFactory) {
   EXPECT_EQ(control_->last_options.monitor_id, L"");
 }
 
+TEST_F(PluginTest, StartRecordingPassesCursorAndBorderOptions) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_TRUE(control_->last_options.show_cursor) << "Absent means shown";
+  EXPECT_TRUE(control_->last_options.show_border) << "Absent means shown";
+  ASSERT_TRUE(Call("stopRecording").success);
+
+  args[EncodableValue("showCursor")] = EncodableValue(false);
+  args[EncodableValue("showBorder")] = EncodableValue(false);
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_FALSE(control_->last_options.show_cursor);
+  EXPECT_FALSE(control_->last_options.show_border);
+}
+
 TEST_F(PluginTest, InvalidMonitorIdIsMonitorNotFound) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
   args[EncodableValue("monitorId")] = EncodableValue(42);

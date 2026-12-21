@@ -20,7 +20,8 @@ std::unique_ptr<IRecordingSession> MonitorSessionFactory::Create(
   // software encoder leaks none. It costs more CPU (about one core at
   // 1080p60), so hardware encoding should come back as an opt-in.
   return std::make_unique<RecordingSession>(
-      WgcCapture::ForItem(device, Item(monitor)),
+      WgcCapture::ForItem(device, Item(monitor),
+                          CaptureOptions{options.show_cursor, options.show_border}),
       std::make_unique<MfVideoEncoder>(device, /*allow_hardware=*/false), device);
 }
 
