@@ -120,6 +120,7 @@ FetchContent_MakeAvailable(googletest)
 # The plugin's C API is not very useful for unit testing, so build the sources
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
+  test/acceptance_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
   test/fake_recording_session.h
   test/mf_video_encoder_test.cpp
