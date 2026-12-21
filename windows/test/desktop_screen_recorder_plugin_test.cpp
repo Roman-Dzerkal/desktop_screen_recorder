@@ -11,6 +11,7 @@
 
 #include "desktop_screen_recorder_plugin.h"
 #include "src/string_utils.h"
+#include "test/fake_monitor_provider.h"
 #include "test/fake_recording_session.h"
 
 namespace desktop_screen_recorder {
@@ -40,7 +41,8 @@ class PluginTest : public ::testing::Test {
  protected:
   PluginTest()
       : control_(std::make_shared<FakeSessionControl>()),
-        plugin_(std::make_unique<InlineDispatcher>(), FakeFactory(control_)) {}
+        monitors_(std::make_shared<FakeMonitorProvider>()),
+        plugin_(std::make_unique<InlineDispatcher>(), monitors_, FakeFactory(control_)) {}
 
   Reply Call(const std::string& method,
              EncodableValue arguments = EncodableValue()) {
@@ -66,6 +68,7 @@ class PluginTest : public ::testing::Test {
   }
 
   std::shared_ptr<FakeSessionControl> control_;
+  std::shared_ptr<FakeMonitorProvider> monitors_;
   DesktopScreenRecorderPlugin plugin_;
 };
 
@@ -101,6 +104,62 @@ TEST_F(PluginTest, ErrorsUseDartErrorCodes) {
   control_->stop_error =
       RecorderError{ErrorCode::kFinalizationFailed, "disk full", E_FAIL};
   EXPECT_EQ(Call("stopRecording").error_code, "finalizationFailed");
+  EXPECT_EQ(std::get<std::string>(Call("getState").value), "error");
+}
+
+TEST_F(PluginTest, GetMonitorsReturnsMonitorMaps) {
+  const Reply reply = Call("getMonitors");
+  ASSERT_TRUE(reply.success);
+  const auto& list = std::get<flutter::EncodableList>(reply.value);
+  ASSERT_EQ(list.size(), 2u);
+
+  const auto& primary = std::get<EncodableMap>(list[0]);
+  EXPECT_EQ(std::get<std::string>(primary.at(EncodableValue("id"))), "\\\\.\\DISPLAY1");
+  EXPECT_EQ(std::get<std::string>(primary.at(EncodableValue("name"))), "Primary Display");
+  EXPECT_EQ(std::get<int32_t>(primary.at(EncodableValue("width"))), 3840);
+  EXPECT_EQ(std::get<int32_t>(primary.at(EncodableValue("height"))), 2160);
+  EXPECT_TRUE(std::get<bool>(primary.at(EncodableValue("isPrimary"))));
+
+  const auto& second = std::get<EncodableMap>(list[1]);
+  EXPECT_EQ(std::get<int32_t>(second.at(EncodableValue("x"))), -1920);
+  EXPECT_EQ(std::get<int32_t>(second.at(EncodableValue("y"))), 120);
+  EXPECT_EQ(std::get<std::string>(second.at(EncodableValue("name"))), "");
+  EXPECT_FALSE(std::get<bool>(second.at(EncodableValue("isPrimary"))));
+}
+
+TEST_F(PluginTest, GetMonitorsWithNoMonitorsReturnsEmptyList) {
+  monitors_->monitors.clear();
+  const Reply reply = Call("getMonitors");
+  ASSERT_TRUE(reply.success);
+  EXPECT_TRUE(std::get<flutter::EncodableList>(reply.value).empty());
+}
+
+TEST_F(PluginTest, StartRecordingPassesMonitorIdToFactory) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("monitorId")] = EncodableValue("\\\\.\\DISPLAY2");
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_EQ(control_->last_options.monitor_id, L"\\\\.\\DISPLAY2");
+  ASSERT_TRUE(Call("stopRecording").success);
+
+  // Null and absent both mean the primary monitor.
+  args[EncodableValue("monitorId")] = EncodableValue();
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_EQ(control_->last_options.monitor_id, L"");
+}
+
+TEST_F(PluginTest, InvalidMonitorIdIsMonitorNotFound) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("monitorId")] = EncodableValue(42);
+  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
+  args[EncodableValue("monitorId")] = EncodableValue("");
+  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
+  EXPECT_EQ(control_->created, 0);
+}
+
+TEST_F(PluginTest, MonitorNotFoundFromFactoryReachesDart) {
+  control_->create_error =
+      RecorderError{ErrorCode::kMonitorNotFound, "unplugged", std::nullopt};
+  EXPECT_EQ(Call("startRecording", StartArgs("a.mp4", 30)).error_code, "monitorNotFound");
   EXPECT_EQ(std::get<std::string>(Call("getState").value), "error");
 }
 

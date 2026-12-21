@@ -15,6 +15,7 @@
 
 #include "src/session_factory.h"
 #include "src/string_utils.h"
+#include "src/win32_monitor_provider.h"
 #include "src/window_ui_dispatcher.h"
 
 namespace desktop_screen_recorder {
@@ -51,11 +52,11 @@ std::optional<int64_t> AsInteger(const EncodableValue* value) {
 // static
 void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows* registrar) {
+  auto monitors = std::make_shared<const Win32MonitorProvider>();
   auto plugin = std::make_unique<DesktopScreenRecorderPlugin>(
-      std::make_unique<WindowUiDispatcher>(registrar),
-      [factory = std::make_shared<PrimaryMonitorSessionFactory>()] {
-        return factory->Create();
-      });
+      std::make_unique<WindowUiDispatcher>(registrar), monitors,
+      [factory = std::make_shared<MonitorSessionFactory>(monitors)](
+          const RecordingOptions& options) { return factory->Create(options); });
   DesktopScreenRecorderPlugin* plugin_pointer = plugin.get();
 
   auto method_channel = std::make_unique<flutter::MethodChannel<EncodableValue>>(
@@ -90,8 +91,10 @@ void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
 
 DesktopScreenRecorderPlugin::DesktopScreenRecorderPlugin(
     std::unique_ptr<IUiDispatcher> dispatcher,
+    std::shared_ptr<const IMonitorProvider> monitors,
     RecorderController::SessionFactory session_factory)
     : dispatcher_(std::move(dispatcher)),
+      monitors_(std::move(monitors)),
       controller_(std::make_unique<RecorderController>(
           std::move(session_factory),
           [this](RecordingState state, const RecorderError* async_error) {
@@ -106,7 +109,9 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
   const std::string& method = method_call.method_name();
   Result shared_result = std::move(result);
 
-  if (method == "startRecording") {
+  if (method == "getMonitors") {
+    HandleGetMonitors(std::move(shared_result));
+  } else if (method == "startRecording") {
     HandleStartRecording(method_call.arguments(), std::move(shared_result));
   } else if (method == "stopRecording") {
     HandleStopRecording(std::move(shared_result));
@@ -117,12 +122,32 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
   }
 }
 
+void DesktopScreenRecorderPlugin::HandleGetMonitors(Result result) {
+  flutter::EncodableList list;
+  for (const MonitorInfo& monitor : monitors_->List()) {
+    list.emplace_back(EncodableMap{
+        {EncodableValue("id"), EncodableValue(WideToUtf8(monitor.id))},
+        {EncodableValue("name"), EncodableValue(WideToUtf8(monitor.name))},
+        {EncodableValue("x"), EncodableValue(monitor.x)},
+        {EncodableValue("y"), EncodableValue(monitor.y)},
+        {EncodableValue("width"), EncodableValue(static_cast<int32_t>(monitor.width))},
+        {EncodableValue("height"), EncodableValue(static_cast<int32_t>(monitor.height))},
+        {EncodableValue("isPrimary"), EncodableValue(monitor.is_primary)},
+    });
+  }
+  result->Success(EncodableValue(std::move(list)));
+}
+
 void DesktopScreenRecorderPlugin::HandleStartRecording(
     const EncodableValue* arguments, Result result) {
   const auto* map = arguments ? std::get_if<EncodableMap>(arguments) : nullptr;
   const EncodableValue* path_value = map ? Find(*map, "outputPath") : nullptr;
   const auto* path = path_value ? std::get_if<std::string>(path_value) : nullptr;
   const std::optional<int64_t> fps = map ? AsInteger(Find(*map, "fps")) : std::nullopt;
+  // Absent or null means the primary monitor.
+  const EncodableValue* monitor_value = map ? Find(*map, "monitorId") : nullptr;
+  const auto* monitor_id =
+      monitor_value ? std::get_if<std::string>(monitor_value) : nullptr;
 
   if (!path) {
     result->Error(ErrorCodeName(ErrorCode::kInvalidOutputPath),
@@ -133,9 +158,15 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
     result->Error(ErrorCodeName(ErrorCode::kInvalidFps), "Missing or invalid argument: fps.");
     return;
   }
+  if (monitor_value && !monitor_value->IsNull() && (!monitor_id || monitor_id->empty())) {
+    result->Error(ErrorCodeName(ErrorCode::kMonitorNotFound),
+                  "Invalid argument: monitorId must be a non-empty string or null.");
+    return;
+  }
 
   controller_->Start(
-      {Utf8ToWide(*path), static_cast<uint32_t>(*fps)},
+      {Utf8ToWide(*path), static_cast<uint32_t>(*fps),
+       monitor_id ? Utf8ToWide(*monitor_id) : std::wstring()},
       [this, result](std::optional<RecorderError> error) {
         dispatcher_->Post([result, error = std::move(error)] {
           if (error) {

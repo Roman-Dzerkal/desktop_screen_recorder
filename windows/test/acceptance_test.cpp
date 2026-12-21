@@ -17,6 +17,7 @@
 #include "src/recorder_controller.h"
 #include "src/session_factory.h"
 #include "src/wgc_capture.h"
+#include "src/win32_monitor_provider.h"
 #include "test/test_utils.h"
 
 namespace desktop_screen_recorder {
@@ -86,8 +87,10 @@ class AcceptanceTest : public ::testing::TestWithParam<uint32_t> {
 TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
   const uint32_t fps = GetParam();
   TempFile file((L"fps_" + std::to_wstring(fps) + L".mp4").c_str());
-  auto factory = std::make_shared<PrimaryMonitorSessionFactory>();
-  RecorderController controller([factory] { return factory->Create(); }, nullptr);
+  auto factory = std::make_shared<MonitorSessionFactory>(
+      std::make_shared<const Win32MonitorProvider>());
+  RecorderController controller(
+      [factory](const RecordingOptions& options) { return factory->Create(options); }, nullptr);
 
   const double cpu_before = CpuSeconds();
   const auto wall_before = std::chrono::steady_clock::now();
@@ -120,8 +123,10 @@ INSTANTIATE_TEST_SUITE_P(Fps, AcceptanceTest, ::testing::Values(15u, 24u, 30u, 6
 TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   TempFile file(L"stress.mp4");
-  auto factory = std::make_shared<PrimaryMonitorSessionFactory>();
-  RecorderController controller([factory] { return factory->Create(); }, nullptr);
+  auto factory = std::make_shared<MonitorSessionFactory>(
+      std::make_shared<const Win32MonitorProvider>());
+  RecorderController controller(
+      [factory](const RecordingOptions& options) { return factory->Create(options); }, nullptr);
 
   auto record = [&] {
     auto outcome = RecordWithController(controller, file.path(), 30, 100ms);

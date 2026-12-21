@@ -27,6 +27,8 @@ list(APPEND PLUGIN_SOURCES
   "src/latest_frame_slot.h"
   "src/mf_video_encoder.cpp"
   "src/mf_video_encoder.h"
+  "src/monitor_provider.cpp"
+  "src/monitor_provider.h"
   "src/recorder_controller.cpp"
   "src/recorder_controller.h"
   "src/recorder_error.h"
@@ -42,6 +44,8 @@ list(APPEND PLUGIN_SOURCES
   "src/video_encoder.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
+  "src/win32_monitor_provider.cpp"
+  "src/win32_monitor_provider.h"
   "src/window_ui_dispatcher.cpp"
   "src/window_ui_dispatcher.h"
 )
@@ -122,10 +126,13 @@ FetchContent_MakeAvailable(googletest)
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
+  test/fake_monitor_provider.h
   test/fake_recording_session.h
   test/mf_video_encoder_test.cpp
+  test/monitor_provider_test.cpp
   test/recorder_controller_test.cpp
   test/recording_session_test.cpp
+  test/session_factory_test.cpp
   test/test_utils.h
   test/wgc_capture_test.cpp
   ${PLUGIN_SOURCES}
