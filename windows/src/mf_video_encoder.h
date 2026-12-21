@@ -17,8 +17,8 @@ namespace desktop_screen_recorder {
 // H.264 / MP4 encoder based on the Media Foundation Sink Writer.
 //
 // Frames are read back from the GPU into system memory (RGB32) and the Sink
-// Writer converts and encodes them. A hardware encoder is tried first, then
-// the software one.
+// Writer converts and encodes them. With |allow_hardware| a hardware encoder
+// is tried first, then the software one.
 class MfVideoEncoder final : public IVideoEncoder {
  public:
   // Throws RecorderErrorException(kEncoderUnavailable) if Media Foundation
@@ -36,8 +36,15 @@ class MfVideoEncoder final : public IVideoEncoder {
                   int64_t duration_hns) override;
   void Finalize() override;
 
+  // Whether the Sink Writer picked a hardware H.264 encoder. Valid after a
+  // successful Open(); false when |allow_hardware| is false or no hardware
+  // encoder could be used.
+  bool is_hardware() const { return is_hardware_; }
+
  private:
   HRESULT CreateWriter(const std::wstring& path, bool hardware);
+  // Inspects the encoder MFT that |writer_| uses.
+  bool UsesHardwareEncoder() const;
   HRESULT EnsureDeviceManager();
   void EnsureStagingTexture();
 
@@ -52,6 +59,7 @@ class MfVideoEncoder final : public IVideoEncoder {
   uint32_t fps_ = 0;
   uint32_t bitrate_ = 0;
   bool allow_hardware_;
+  bool is_hardware_ = false;
 };
 
 }  // namespace desktop_screen_recorder

@@ -181,7 +181,7 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
       {Utf8ToWide(*path), static_cast<uint32_t>(*fps),
        monitor_id ? Utf8ToWide(*monitor_id) : std::wstring(),
        AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true),
-       quality},
+       quality, AsBool(Find(*map, "hardwareEncoder"), false)},
       [this, result](std::optional<RecorderError> error) {
         dispatcher_->Post([result, error = std::move(error)] {
           if (error) {

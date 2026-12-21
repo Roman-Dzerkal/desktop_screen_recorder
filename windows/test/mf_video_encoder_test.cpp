@@ -73,6 +73,39 @@ TEST(MfVideoEncoderTest, MissingDirectoryIsInvalidOutputPath) {
   }
 }
 
+TEST(MfVideoEncoderTest, SoftwareOnlyNeverUsesHardware) {
+  TempFile file(L"software.mp4");
+  auto device = CreateD3D11Device();
+  auto texture = CreateSolidTexture(device.get(), 640, 360, 0xFF3366CC);
+  MfVideoEncoder encoder(device, /*allow_hardware=*/false);
+  encoder.Open({file.path(), 640, 360, 30, kTestBitrate});
+  EXPECT_FALSE(encoder.is_hardware());
+  // Media Foundation cannot finalize a file without samples.
+  encoder.WriteFrame(texture.get(), 0, kHnsPerSecond / 30);
+  encoder.Finalize();
+}
+
+// Uses the GPU's H.264 encoder if there is one; otherwise checks the
+// software fallback.
+TEST(MfVideoEncoderTest, HardwareAllowedWritesPlayableMp4) {
+  TempFile file(L"hardware.mp4");
+  auto device = CreateD3D11Device();
+  auto texture = CreateSolidTexture(device.get(), 1280, 720, 0xFF3366CC);
+  MfVideoEncoder encoder(device, /*allow_hardware=*/true);
+  encoder.Open({file.path(), 1280, 720, 30, kTestBitrate});
+  std::printf("  hardware encoder: %s\n", encoder.is_hardware() ? "yes" : "no (software)");
+  for (int i = 0; i < 30; ++i) {
+    encoder.WriteFrame(texture.get(), i * kHnsPerSecond / 30, kHnsPerSecond / 30);
+  }
+  encoder.Finalize();
+
+  Mp4Info info;
+  ASSERT_TRUE(InspectMp4(file.path(), &info));
+  EXPECT_EQ(info.subtype, MFVideoFormat_H264);
+  EXPECT_EQ(info.width, 1280u);
+  EXPECT_EQ(info.frames, 30);
+}
+
 TEST(MfVideoEncoderTest, ZeroBitrateIsRejected) {
   TempFile file(L"zero_bitrate.mp4");
   MfVideoEncoder encoder(CreateD3D11Device());

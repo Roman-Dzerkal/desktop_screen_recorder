@@ -183,6 +183,17 @@ TEST_F(PluginTest, StartRecordingPassesQuality) {
   EXPECT_EQ(control_->last_options.quality, VideoQuality::kMedium) << "Absent means medium";
 }
 
+TEST_F(PluginTest, StartRecordingPassesHardwareEncoderFlag) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_FALSE(control_->last_options.hardware_encoder) << "Absent means software";
+  ASSERT_TRUE(Call("stopRecording").success);
+
+  args[EncodableValue("hardwareEncoder")] = EncodableValue(true);
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_TRUE(control_->last_options.hardware_encoder);
+}
+
 TEST_F(PluginTest, InvalidMonitorIdIsMonitorNotFound) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
   args[EncodableValue("monitorId")] = EncodableValue(42);
