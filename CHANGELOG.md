@@ -1,3 +1,11 @@
+## Unreleased
+
+* Fix the README banner on pub.dev: it is now loaded from GitHub, because the image is not part of the published package.
+
+## 0.2.1
+
+* Reworked README: quick start, a table of recording options, platform support, an architecture overview, known limitations and the roadmap. No code changes.
+
 ## 0.2.0
 
 Monitor selection and recording options on Windows.
