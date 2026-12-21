@@ -1,0 +1,74 @@
+import 'package:flutter/services.dart';
+
+/// Error codes shared by the Dart layer and all native implementations.
+///
+/// Native code reports errors as `PlatformException` whose `code` equals
+/// one of these names.
+enum RecorderErrorCode {
+  /// The OS or a required API is not supported.
+  unsupportedPlatform,
+
+  /// Screen capture could not be initialized.
+  captureUnavailable,
+
+  /// The H.264 encoder could not be created.
+  encoderUnavailable,
+
+  /// The output path is invalid.
+  invalidOutputPath,
+
+  /// The output file cannot be written.
+  fileAccessDenied,
+
+  /// A recording is already in progress.
+  alreadyRecording,
+
+  /// There is no active recording.
+  notRecording,
+
+  /// The requested FPS is not supported.
+  invalidFps,
+
+  /// Recording failed while in progress.
+  recordingFailed,
+
+  /// The MP4 file could not be finalized.
+  finalizationFailed,
+
+  /// A code not known to this version of the plugin.
+  unknown;
+
+  static RecorderErrorCode fromName(String name) {
+    for (final code in values) {
+      if (code.name == name) return code;
+    }
+    return unknown;
+  }
+}
+
+/// Exception thrown by `DesktopScreenRecorder` operations.
+class RecorderException implements Exception {
+  final RecorderErrorCode code;
+  final String message;
+
+  /// Optional diagnostic data, e.g. `{'hresult': 0x80070005}` on Windows.
+  final Object? details;
+
+  const RecorderException(this.code, this.message, [this.details]);
+
+  /// Converts a native `PlatformException` into a [RecorderException].
+  factory RecorderException.fromPlatformException(PlatformException e) {
+    return RecorderException(
+      RecorderErrorCode.fromName(e.code),
+      e.message ?? e.code,
+      e.details,
+    );
+  }
+
+  @override
+  String toString() {
+    final buffer = StringBuffer('RecorderException(${code.name}): $message');
+    if (details != null) buffer.write(' [$details]');
+    return buffer.toString();
+  }
+}
