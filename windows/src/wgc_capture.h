@@ -23,7 +23,20 @@ class WgcCapture final : public ICaptureSource {
   // Whether Windows Graphics Capture is available on this system.
   static bool IsSupported();
 
-  // Creates a capture of the primary monitor that renders into |device|.
+  static HMONITOR PrimaryMonitor();
+
+  // Creates the capture item for |monitor|. Each item costs a couple of OS
+  // handles that Windows does not give back, so reuse items across captures.
+  // Throws RecorderErrorException on failure.
+  static winrt::Windows::Graphics::Capture::GraphicsCaptureItem
+  CreateItemForMonitor(HMONITOR monitor);
+
+  // Creates a capture of |item| that renders into |device|.
+  static std::unique_ptr<WgcCapture> ForItem(
+      winrt::com_ptr<ID3D11Device> device,
+      winrt::Windows::Graphics::Capture::GraphicsCaptureItem item);
+
+  // Convenience for tests: a new item for the primary monitor.
   // Throws RecorderErrorException on failure.
   static std::unique_ptr<WgcCapture> ForPrimaryMonitor(
       winrt::com_ptr<ID3D11Device> device);

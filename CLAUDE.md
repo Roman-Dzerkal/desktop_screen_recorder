@@ -6,11 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a Flutter desktop plugin (`desktop_screen_recorder`, Windows/Linux/macOS) reconstructed from the pub.dev v0.0.1 archive (git tag `v0.0.1`). See [RECOVERY.md](RECOVERY.md):
 
-- **Windows:** recording works end to end from Flutter: the primary monitor is written to an H.264/MP4 file.
-- **macOS and Linux:** native code is still the stock `flutter create --template=plugin` scaffold, which answers only the removed `getPlatformVersion`. Recording calls fail there with `unsupportedPlatform`.
-- README feature claims (MP4/H.264 capture, low CPU, etc.) are aspirational, not implemented.
-- Planned next milestone: Windows MVP v0.1.0 (MP4/H.264 capture + encoding).
-- Do not publish the development branch to pub.dev as a working recorder until the implementation and tests are complete.
+- **Windows:** v0.1.0 (Windows MVP) is done: the primary monitor is recorded to an H.264/MP4 file end to end from Flutter. README "Features" and "Known limitations" describe exactly what 0.1.0 does; keep them in sync with the code.
+- **macOS and Linux:** native code is still the stock `flutter create --template=plugin` scaffold, which answers only the removed `getPlatformVersion`. `pubspec.yaml` registers only the `windows` platform, so recording calls fail there with `unsupportedPlatform`. Register a platform again only once it has a real implementation.
+- Next milestone: Phase 2 of the README roadmap (monitor/window/region selection, audio, pause/resume, hardware encoder opt-in, zero-copy GPU path).
 
 ## Design rules
 
@@ -40,6 +38,8 @@ cd example && flutter test                               # widget test with a fa
 ```
 
 Native unit tests (Google Test, Windows and Linux only) are compiled only when the **example** app is built — the plugin CMake files gate them on `include_desktop_screen_recorder_tests`, which the example sets. Build the example first (`cd example && flutter build windows --debug`), then run `example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe` (add `--gtest_filter=WgcCaptureTest.*` to run a single suite or test). The `WgcCapture` tests capture the real primary monitor, so they need an interactive desktop session.
+
+Release acceptance (`windows/test/acceptance_test.cpp`): `Fps/AcceptanceTest.*` records 3 s at each supported fps through the real controller and factory and prints frames and CPU %. The leak stress test (200 sequential recordings, ~3–4 min, prints handles and memory per block) is disabled by default; run it with `--gtest_also_run_disabled_tests --gtest_filter=Acceptance*`. Run both before a release and after touching capture, encoder or session-factory code.
 
 ## Architecture
 
@@ -73,11 +73,11 @@ Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C
 - `capture_source.h`: `ICaptureSource`. A frame's texture is valid only inside the callback, so copy it.
 - `d3d11_device`: one device shared by capture and encoder, multithread-protected.
 - `wgc_capture`: primary monitor.
-- `video_encoder.h` + `mf_video_encoder`: `IVideoEncoder`; the Sink Writer gets RGB32 read back from the GPU and does BGRA→NV12 itself. It tries the hardware encoder first, then software. Sizes are rounded down to even. A separate `frame_converter` and a zero-copy GPU path are possible later optimizations behind the same interface.
+- `video_encoder.h` + `mf_video_encoder`: `IVideoEncoder`; the Sink Writer gets RGB32 read back from the GPU and does BGRA→NV12 itself. `allow_hardware = true` tries the hardware encoder first, then software, but production (`session_factory`) passes **false**: the NVIDIA hardware H.264 MFT leaked ~7–14 handles per recording with no plateau (found by the stress test). Media Foundation is started once per process (`EnsureMediaFoundationStarted`) and never shut down; `MFShutdown` per encoder leaked ~24 handles. Sizes are rounded down to even. A separate `frame_converter` and a zero-copy GPU path are possible later optimizations behind the same interface.
 - `latest_frame_slot`: size-1 queue that keeps the newest frame.
 - `recording_session`: writes at a constant `fps` from a worker thread. It repeats the last frame on a static screen and skips frames when the encoder lags, so the video timeline matches wall-clock time. Frame 0 is always written.
 
-- `recording_session_interface.h` (`IRecordingSession`) + `session_factory`: the controller depends only on the interface. Tests inject `test/fake_recording_session.h`.
+- `recording_session_interface.h` (`IRecordingSession`) + `session_factory` (`PrimaryMonitorSessionFactory`): the controller depends only on the interface. Tests inject `test/fake_recording_session.h`. The factory caches the D3D device (recreated when the device is removed) and the `GraphicsCaptureItem` (recreated when the primary `HMONITOR` changes): creating them per session leaked handles and memory.
 - `recorder_controller`: state machine (idle/error → starting → recording → stopping → idle; failures → error) and the one-session rule. Session work runs on a `serial_executor` (MTA COM thread). A failure while recording moves to error, releases the session automatically, and is reported to the listener as `async_error`. The listener runs under the state lock, so it must not call back into the controller.
 - `ui_dispatcher.h` + `window_ui_dispatcher`: channel replies and events must be sent on the UI thread, so they are posted as a private message to the Flutter top-level window. **The root HWND is resolved on every `Post`, not at registration:** the runner calls `RegisterPlugins` before parenting the Flutter view into its window. Caching it early silently dropped all replies, so Dart awaited forever and the recording never stopped.
 - Events on `desktop_screen_recorder/states`: every state change sends the state name. An async failure additionally sends a stream error with the error code.

@@ -9,12 +9,12 @@ Built with a **Windows-first approach**, with the long-term goal of supporting W
 ![Flutter](https://img.shields.io/badge/Flutter-Desktop-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-Plugin-0175C2?logo=dart&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-blue)
-![Status](https://img.shields.io/badge/Status-Work_in_Progress-orange)
+![Status](https://img.shields.io/badge/Status-Early_Release-yellow)
 ![Contributions](https://img.shields.io/badge/Contributions-Welcome-brightgreen)
 
-> 🚧 **Under active development**
+> 🚀 **v0.1.0 — first working release (Windows)**
 >
-> The package is currently in an early development stage. Screen recording functionality is being implemented and is not yet available in the published version.
+> Records the primary monitor to MP4 (H.264) on Windows. macOS and Linux are planned. See **Known limitations** below before using it in production.
 
 ## ✨ Vision
 
@@ -33,11 +33,32 @@ Desktop Screen Recorder aims to provide:
 
 | Platform | Status |
 |---|---|
-| 🪟 Windows | ✅ Recording works (unreleased, v0.1.0 in progress) |
+| 🪟 Windows | ✅ Available (v0.1.0) |
 | 🍎 macOS | 📋 Planned |
 | 🐧 Linux | 📋 Planned |
 
 The initial implementation targets Windows using native technologies such as **Windows Graphics Capture**, **Direct3D 11**, and **Media Foundation**.
+
+## ✅ Features (v0.1.0, Windows)
+
+- 🖥️ Records the **primary monitor** at its native resolution (odd sizes are rounded down to even).
+- 🎬 **MP4 / H.264** output through Media Foundation — no FFmpeg or other bundled binaries.
+- ⏱️ **Constant frame rate**: 15, 24, 30 or 60 fps. The last frame is repeated on a static screen and frames are skipped when the encoder lags, so the video length matches the real recording time.
+- 🔁 **Recording states** (`idle`, `starting`, `recording`, `stopping`, `error`) as a `Stream`.
+- 🧯 **Typed errors** — `RecorderException` with a `RecorderErrorCode`; a failure during recording is reported on the state stream and the session is released automatically.
+- ✅ `stopRecording()` completes only after the MP4 is finalized and returns its path, duration and size.
+- 🧪 Covered by Dart unit tests, native Google Test tests and an end-to-end integration test; checked with 200 sequential recordings for handle and memory leaks.
+
+## ⚠️ Known limitations
+
+- **Windows only** (Windows 10 version 1903 or later). On macOS and Linux every call fails with `RecorderErrorCode.unsupportedPlatform`.
+- **Primary monitor only** — no monitor, window or region selection yet.
+- **No audio** — video only.
+- **Software H.264 encoder.** The hardware encoder is disabled for now because of a handle leak in some GPU drivers. At 1080p this costs roughly half a CPU core at 15 fps, close to one core at 30 fps and 1–1.5 cores at 60 fps.
+- Frames are copied through system memory before encoding (no zero-copy GPU path yet).
+- On Windows 11 the system draws a **yellow border** around the captured screen while recording.
+- One recording at a time per process.
+- Unplugging or changing the primary monitor during a recording has not been tested manually yet.
 
 ## 🗺️ Roadmap
 
@@ -55,8 +76,14 @@ The initial implementation targets Windows using native technologies such as **W
 
 - [ ] Select a specific monitor
 - [ ] Capture individual application windows
+- [ ] Capture a screen region
+- [ ] System audio and microphone recording
+- [ ] Pause and resume
+- [ ] Show or hide the mouse cursor
+- [ ] Capture without the Windows 11 yellow border
 - [ ] Configure recording quality and resolution
-- [ ] Improve performance and resource management
+- [ ] Opt-in hardware H.264 encoder
+- [ ] Zero-copy GPU encoding to reduce CPU usage
 - [ ] Expand automated testing
 
 ### Phase 3 — Cross-Platform Support
@@ -64,6 +91,11 @@ The initial implementation targets Windows using native technologies such as **W
 - [ ] macOS implementation
 - [ ] Linux implementation
 - [ ] Unified cross-platform API
+
+### Later
+
+- [ ] Webcam overlay
+- [ ] HEVC (H.265) output
 
 *The roadmap represents current development goals and may evolve.*
 
@@ -93,7 +125,7 @@ The package is available on [pub.dev](https://pub.dev/packages/desktop_screen_re
 flutter pub add desktop_screen_recorder
 ```
 
-**Note:** The current published version is an early plugin skeleton. The recording API will become available in a future release.
+**Note:** Version 0.1.0 supports Windows only. Earlier versions (0.0.1) were an empty plugin skeleton without a recording API.
 
 ## 🛠️ Development
 

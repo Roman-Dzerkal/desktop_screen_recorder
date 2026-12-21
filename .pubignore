@@ -1,0 +1,50 @@
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+build/
+coverage/
+*.log
+
+# Flutter generated files
+**/flutter/ephemeral/
+**/flutter/generated_plugin_registrant.*
+**/flutter/generated_plugins.cmake
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Native build artifacts
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Flutter generated metadata
+.flutter-plugins
+.flutter-plugins-dependencies
+**/.flutter-plugins-dependencies
+
+# Lockfile for the plugin (keep example/pubspec.lock tracked)
+/pubspec.lock
+
+**/Flutter/ephemeral/
+**/Flutter/GeneratedPluginRegistrant.swift
+
+# --- pub only (a .pubignore replaces .gitignore for publishing) ---
+# Internal notes for contributors and AI tools
+CLAUDE.md
+
+# Template scaffolds; not registered in pubspec.yaml until implemented
+/linux/
+/macos/
+/example/linux/
+/example/macos/

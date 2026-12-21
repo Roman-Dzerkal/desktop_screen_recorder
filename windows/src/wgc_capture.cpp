@@ -27,15 +27,28 @@ bool WgcCapture::IsSupported() {
   }
 }
 
+HMONITOR WgcCapture::PrimaryMonitor() {
+  return MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+}
+
 std::unique_ptr<WgcCapture> WgcCapture::ForPrimaryMonitor(
     winrt::com_ptr<ID3D11Device> device) {
+  return ForItem(std::move(device), CreateItemForMonitor(PrimaryMonitor()));
+}
+
+std::unique_ptr<WgcCapture> WgcCapture::ForItem(
+    winrt::com_ptr<ID3D11Device> device, wgc::GraphicsCaptureItem item) {
+  return std::unique_ptr<WgcCapture>(
+      new WgcCapture(std::move(device), std::move(item)));
+}
+
+wgc::GraphicsCaptureItem WgcCapture::CreateItemForMonitor(HMONITOR monitor) {
   if (!IsSupported()) {
     throw RecorderErrorException(
         ErrorCode::kUnsupportedPlatform,
         "Windows Graphics Capture requires Windows 10 version 1903 or later.");
   }
 
-  HMONITOR monitor = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
   wgc::GraphicsCaptureItem item{nullptr};
   HRESULT hr = E_FAIL;
   try {
@@ -53,8 +66,7 @@ std::unique_ptr<WgcCapture> WgcCapture::ForPrimaryMonitor(
                                  "primary monitor.",
                                  hr);
   }
-  return std::unique_ptr<WgcCapture>(
-      new WgcCapture(std::move(device), std::move(item)));
+  return item;
 }
 
 WgcCapture::WgcCapture(winrt::com_ptr<ID3D11Device> device,

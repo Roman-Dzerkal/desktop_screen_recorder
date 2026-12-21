@@ -1,13 +1,16 @@
 name: desktop_screen_recorder
 description: >-
-  An open-source Flutter plugin for native desktop screen recording.
-  Designed for high-performance screen capture and MP4 video recording.
-  Windows support is under active development, with macOS and Linux
-  implementations planned.
-version: 0.0.1
+  Native screen recording for Flutter desktop apps. Records the screen to
+  MP4 (H.264) on Windows without FFmpeg. macOS and Linux are planned.
+version: 0.1.0
 homepage: https://github.com/Roman-Dzerkal/desktop_screen_recorder
 repository: https://github.com/Roman-Dzerkal/desktop_screen_recorder
 issue_tracker: https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues
+topics:
+  - screen-recording
+  - video
+  - desktop
+  - windows
 
 environment:
   sdk: ^3.6.1
@@ -25,10 +28,8 @@ dev_dependencies:
 
 flutter:
   plugin:
+    # Only Windows records the screen so far. The macos/ and linux/ folders
+    # still hold the plugin template and are not registered until implemented.
     platforms:
-      linux:
-        pluginClass: DesktopScreenRecorderPlugin
-      macos:
-        pluginClass: DesktopScreenRecorderPlugin
       windows:
         pluginClass: DesktopScreenRecorderPluginCApi
