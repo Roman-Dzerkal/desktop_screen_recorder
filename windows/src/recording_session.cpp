@@ -1,0 +1,143 @@
+#include "recording_session.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace desktop_screen_recorder {
+
+namespace {
+
+constexpr int64_t kHnsPerSecond = 10'000'000;
+constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
+
+}  // namespace
+
+RecordingSession::RecordingSession(std::unique_ptr<ICaptureSource> capture,
+                                   std::unique_ptr<IVideoEncoder> encoder,
+                                   winrt::com_ptr<ID3D11Device> device)
+    : capture_(std::move(capture)),
+      encoder_(std::move(encoder)),
+      device_(std::move(device)) {}
+
+RecordingSession::~RecordingSession() { Halt(); }
+
+void RecordingSession::Start(const RecordingOptions& options,
+                             ErrorHandler on_error) {
+  fps_ = options.fps;
+  on_error_ = std::move(on_error);
+  slot_ = std::make_unique<LatestFrameSlot>(device_, capture_->width(),
+                                            capture_->height());
+  video_size_ = encoder_->Open(
+      {options.output_path, capture_->width(), capture_->height(), fps_});
+
+  capture_->Start([this](const CapturedFrame& frame) { slot_->Put(frame); },
+                  [this](const RecorderError& error) { Fail(error); });
+
+  if (!slot_->WaitForFirstFrame(kFirstFrameTimeout)) {
+    capture_->Stop();
+    throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
+                                 "No frames were captured from the screen.");
+  }
+  worker_ = std::thread(&RecordingSession::Run, this);
+}
+
+RecordingSummary RecordingSession::Stop() {
+  Halt();
+
+  std::optional<RecorderError> error;
+  int64_t frames = 0;
+  {
+    std::lock_guard lock(mutex_);
+    error = error_;
+    frames = frames_in_timeline_;
+  }
+  if (error) {
+    try {
+      encoder_->Finalize();  // Best effort: release the file.
+    } catch (const RecorderErrorException&) {
+    }
+    throw RecorderErrorException(*error);
+  }
+  encoder_->Finalize();
+  return {video_size_.width, video_size_.height, TimestampHns(frames)};
+}
+
+void RecordingSession::Halt() {
+  {
+    std::lock_guard lock(mutex_);
+    stop_requested_ = true;
+  }
+  wake_.notify_all();
+  if (worker_.joinable()) worker_.join();
+  if (capture_) capture_->Stop();
+}
+
+void RecordingSession::Fail(const RecorderError& error) {
+  {
+    std::lock_guard lock(mutex_);
+    if (error_) return;  // Report only the first failure.
+    error_ = error;
+    stop_requested_ = true;
+  }
+  wake_.notify_all();
+  if (on_error_) on_error_(error);
+}
+
+int64_t RecordingSession::TimestampHns(int64_t frame_index) const {
+  // Exact integer math avoids drift for rates like 24 or 60 fps.
+  return frame_index * kHnsPerSecond / fps_;
+}
+
+void RecordingSession::Run() {
+  winrt::init_apartment(winrt::apartment_type::multi_threaded);
+
+  using Clock = std::chrono::steady_clock;
+  const Clock::time_point start = Clock::now();
+  const auto frame_time = [this, start](int64_t index) {
+    return start + std::chrono::nanoseconds(TimestampHns(index) * 100);
+  };
+
+  int64_t index = 0;
+  std::unique_lock lock(mutex_);
+  while (true) {
+    // Frame 0 is always written, so even an immediate Stop() yields a valid
+    // file (an MP4 without samples cannot be finalized).
+    if (index > 0 && wake_.wait_until(lock, frame_time(index),
+                                      [this] { return stop_requested_; })) {
+      break;
+    }
+    if (index == 0 && error_) break;  // Capture failed before the first frame.
+    lock.unlock();
+
+    // If the encoder fell behind, skip to the current slot instead of
+    // writing a burst of late frames.
+    const int64_t elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   Clock::now() - start)
+                                   .count();
+    index = std::max(index, elapsed_ns / 100 * fps_ / kHnsPerSecond);
+
+    std::optional<RecorderError> failure;
+    try {
+      // Never null here: Start() waits for the first frame.
+      if (ID3D11Texture2D* frame = slot_->Snapshot()) {
+        encoder_->WriteFrame(frame, TimestampHns(index),
+                             TimestampHns(index + 1) - TimestampHns(index));
+      }
+    } catch (const RecorderErrorException& e) {
+      failure = e.error();
+    }
+    if (failure) {
+      Fail(*failure);
+      lock.lock();
+      break;
+    }
+
+    lock.lock();
+    frames_in_timeline_ = ++index;
+  }
+  lock.unlock();
+
+  winrt::uninit_apartment();
+}
+
+}  // namespace desktop_screen_recorder

@@ -1,0 +1,52 @@
+#ifndef DESKTOP_SCREEN_RECORDER_MF_VIDEO_ENCODER_H_
+#define DESKTOP_SCREEN_RECORDER_MF_VIDEO_ENCODER_H_
+
+#include <windows.h>
+#include <unknwn.h>
+#include <d3d11.h>
+#include <mfidl.h>  // Must precede mfreadwrite.h.
+#include <mfreadwrite.h>
+
+#include <winrt/base.h>
+
+#include "video_encoder.h"
+
+namespace desktop_screen_recorder {
+
+// H.264 / MP4 encoder based on the Media Foundation Sink Writer.
+//
+// Frames are read back from the GPU into system memory (RGB32) and the Sink
+// Writer converts and encodes them. A hardware encoder is tried first, then
+// the software one.
+class MfVideoEncoder final : public IVideoEncoder {
+ public:
+  // Throws RecorderErrorException(kEncoderUnavailable) if Media Foundation
+  // cannot be started.
+  explicit MfVideoEncoder(winrt::com_ptr<ID3D11Device> device);
+  ~MfVideoEncoder() override;
+
+  MfVideoEncoder(const MfVideoEncoder&) = delete;
+  MfVideoEncoder& operator=(const MfVideoEncoder&) = delete;
+
+  VideoSize Open(const VideoEncoderConfig& config) override;
+  void WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
+                  int64_t duration_hns) override;
+  void Finalize() override;
+
+ private:
+  HRESULT CreateWriter(const std::wstring& path, bool hardware);
+  void EnsureStagingTexture();
+
+  winrt::com_ptr<ID3D11Device> device_;
+  winrt::com_ptr<ID3D11DeviceContext> context_;
+  winrt::com_ptr<ID3D11Texture2D> staging_;
+  winrt::com_ptr<IMFSinkWriter> writer_;
+  DWORD stream_index_ = 0;
+  uint32_t width_ = 0;
+  uint32_t height_ = 0;
+  uint32_t fps_ = 0;
+};
+
+}  // namespace desktop_screen_recorder
+
+#endif  // DESKTOP_SCREEN_RECORDER_MF_VIDEO_ENCODER_H_
