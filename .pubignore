@@ -43,6 +43,9 @@ Thumbs.db
 # Internal notes for contributors and AI tools
 CLAUDE.md
 
+# README images are loaded from GitHub, not from the package
+/doc/
+
 # Template scaffolds; not registered in pubspec.yaml until implemented
 /linux/
 /macos/
