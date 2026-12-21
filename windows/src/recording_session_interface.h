@@ -12,9 +12,12 @@ namespace desktop_screen_recorder {
 struct RecordingOptions {
   std::wstring output_path;
   uint32_t fps;
+  // The fields below are used by the session factory to set up the capture
+  // source; the session itself ignores them.
   // MonitorInfo::id of the display to record; empty for the primary one.
-  // Used by the session factory to pick the capture source.
   std::wstring monitor_id;
+  bool show_cursor = true;
+  bool show_border = true;  // Hiding it is best effort (Windows 11+).
 };
 
 struct RecordingSummary {

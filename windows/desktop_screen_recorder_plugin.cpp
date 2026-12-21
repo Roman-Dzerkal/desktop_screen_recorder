@@ -40,6 +40,12 @@ const EncodableValue* Find(const EncodableMap& map, const char* key) {
   return it == map.end() ? nullptr : &it->second;
 }
 
+// |fallback| when the value is absent or not a bool.
+bool AsBool(const EncodableValue* value, bool fallback) {
+  const auto* v = value ? std::get_if<bool>(value) : nullptr;
+  return v ? *v : fallback;
+}
+
 std::optional<int64_t> AsInteger(const EncodableValue* value) {
   if (!value) return std::nullopt;
   if (auto v = std::get_if<int32_t>(value)) return *v;
@@ -166,7 +172,8 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
 
   controller_->Start(
       {Utf8ToWide(*path), static_cast<uint32_t>(*fps),
-       monitor_id ? Utf8ToWide(*monitor_id) : std::wstring()},
+       monitor_id ? Utf8ToWide(*monitor_id) : std::wstring(),
+       AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true)},
       [this, result](std::optional<RecorderError> error) {
         dispatcher_->Post([result, error = std::move(error)] {
           if (error) {

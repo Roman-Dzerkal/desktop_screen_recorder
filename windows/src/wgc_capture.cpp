@@ -5,6 +5,9 @@
 
 #include <utility>
 
+#include <winrt/Windows.Foundation.Metadata.h>
+
+#include "capture_access.h"
 #include "d3d11_device.h"
 
 namespace desktop_screen_recorder {
@@ -37,9 +40,10 @@ std::unique_ptr<WgcCapture> WgcCapture::ForPrimaryMonitor(
 }
 
 std::unique_ptr<WgcCapture> WgcCapture::ForItem(
-    winrt::com_ptr<ID3D11Device> device, wgc::GraphicsCaptureItem item) {
+    winrt::com_ptr<ID3D11Device> device, wgc::GraphicsCaptureItem item,
+    CaptureOptions options) {
   return std::unique_ptr<WgcCapture>(
-      new WgcCapture(std::move(device), std::move(item)));
+      new WgcCapture(std::move(device), std::move(item), options));
 }
 
 wgc::GraphicsCaptureItem WgcCapture::CreateItemForMonitor(HMONITOR monitor) {
@@ -63,15 +67,18 @@ wgc::GraphicsCaptureItem WgcCapture::CreateItemForMonitor(HMONITOR monitor) {
   if (FAILED(hr) || !item) {
     throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
                                  "Failed to create a capture item for the "
-                                 "primary monitor.",
+                                 "monitor.",
                                  hr);
   }
   return item;
 }
 
 WgcCapture::WgcCapture(winrt::com_ptr<ID3D11Device> device,
-                       wgc::GraphicsCaptureItem item)
-    : device_(std::move(device)), item_(std::move(item)), size_(item_.Size()) {}
+                       wgc::GraphicsCaptureItem item, CaptureOptions options)
+    : device_(std::move(device)),
+      item_(std::move(item)),
+      options_(options),
+      size_(item_.Size()) {}
 
 WgcCapture::~WgcCapture() { Stop(); }
 
@@ -99,6 +106,7 @@ void WgcCapture::Start(FrameHandler on_frame, ErrorHandler on_error) {
     item_closed_ =
         item_.Closed(winrt::auto_revoke, {this, &WgcCapture::OnItemClosed});
     session_ = pool_.CreateCaptureSession(item_);
+    ApplyOptions();
     session_.StartCapture();
   } catch (const winrt::hresult_error& e) {
     Stop();
@@ -106,6 +114,26 @@ void WgcCapture::Start(FrameHandler on_frame, ErrorHandler on_error) {
                                  "Failed to start screen capture: " +
                                      winrt::to_string(e.message()),
                                  e.code());
+  }
+}
+
+void WgcCapture::ApplyOptions() {
+  using winrt::Windows::Foundation::Metadata::ApiInformation;
+  constexpr wchar_t kSessionClass[] = L"Windows.Graphics.Capture.GraphicsCaptureSession";
+
+  // Both are cosmetic, so a failure keeps the OS default instead of failing
+  // the recording.
+  try {
+    if (ApiInformation::IsPropertyPresent(kSessionClass, L"IsCursorCaptureEnabled")) {
+      session_.IsCursorCaptureEnabled(options_.show_cursor);
+    }
+  } catch (const winrt::hresult_error&) {
+  }
+  try {
+    if (!options_.show_border && IsBorderlessCaptureAllowed()) {
+      session_.IsBorderRequired(false);
+    }
+  } catch (const winrt::hresult_error&) {
   }
 }
 

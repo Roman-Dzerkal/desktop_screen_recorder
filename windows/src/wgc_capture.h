@@ -17,6 +17,16 @@
 
 namespace desktop_screen_recorder {
 
+// How Windows Graphics Capture renders the captured content. Options the OS
+// does not support are ignored.
+struct CaptureOptions {
+  // Draw the mouse cursor into the frames (Windows 10 2004+).
+  bool show_cursor = true;
+  // Let Windows draw the yellow border around the captured monitor. Hiding
+  // it needs Windows 11 and is skipped if the OS denies borderless capture.
+  bool show_border = true;
+};
+
 // Captures a monitor with Windows Graphics Capture (Windows 10 1903+).
 class WgcCapture final : public ICaptureSource {
  public:
@@ -34,7 +44,8 @@ class WgcCapture final : public ICaptureSource {
   // Creates a capture of |item| that renders into |device|.
   static std::unique_ptr<WgcCapture> ForItem(
       winrt::com_ptr<ID3D11Device> device,
-      winrt::Windows::Graphics::Capture::GraphicsCaptureItem item);
+      winrt::Windows::Graphics::Capture::GraphicsCaptureItem item,
+      CaptureOptions options = {});
 
   // Convenience for tests: a new item for the primary monitor.
   // Throws RecorderErrorException on failure.
@@ -53,7 +64,11 @@ class WgcCapture final : public ICaptureSource {
 
  private:
   WgcCapture(winrt::com_ptr<ID3D11Device> device,
-             winrt::Windows::Graphics::Capture::GraphicsCaptureItem item);
+             winrt::Windows::Graphics::Capture::GraphicsCaptureItem item,
+             CaptureOptions options);
+
+  // Applies |options_| to |session_| before capture starts.
+  void ApplyOptions();
 
   void OnFrameArrived(
       const winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool& pool,
@@ -65,6 +80,7 @@ class WgcCapture final : public ICaptureSource {
 
   winrt::com_ptr<ID3D11Device> device_;
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem item_;
+  CaptureOptions options_;
   winrt::Windows::Graphics::SizeInt32 size_;
 
   winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool pool_{nullptr};

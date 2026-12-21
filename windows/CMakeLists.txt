@@ -20,6 +20,8 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/capture_access.cpp"
+  "src/capture_access.h"
   "src/capture_source.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"

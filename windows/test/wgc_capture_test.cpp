@@ -1,9 +1,15 @@
 #include <gtest/gtest.h>
 
+#include <winrt/Windows.Foundation.Metadata.h>
+
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
+#include <vector>
 
+#include "src/capture_access.h"
 #include "src/d3d11_device.h"
 #include "src/wgc_capture.h"
 
@@ -86,6 +92,125 @@ TEST_F(WgcCaptureTest, RepeatedSessionsDoNotFail) {
     std::this_thread::sleep_for(50ms);
     capture->Stop();
   }
+}
+
+TEST_F(WgcCaptureTest, EveryOptionCombinationCaptures) {
+  auto device = CreateD3D11Device();
+  auto item = WgcCapture::CreateItemForMonitor(WgcCapture::PrimaryMonitor());
+  for (const bool cursor : {true, false}) {
+    for (const bool border : {true, false}) {
+      SCOPED_TRACE(testing::Message() << "cursor=" << cursor << " border=" << border);
+      auto capture = WgcCapture::ForItem(device, item, CaptureOptions{cursor, border});
+      std::atomic<int> frames{0};
+      std::atomic<int> errors{0};
+      capture->Start([&](const CapturedFrame&) { ++frames; },
+                     [&](const RecorderError&) { ++errors; });
+      std::this_thread::sleep_for(300ms);
+      capture->Stop();
+      EXPECT_GT(frames, 0);
+      EXPECT_EQ(errors, 0);
+    }
+  }
+}
+
+TEST_F(WgcCaptureTest, BorderlessCaptureIsAllowedOnWindows11) {
+  using winrt::Windows::Foundation::Metadata::ApiInformation;
+  if (!ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",
+                                         L"IsBorderRequired")) {
+    GTEST_SKIP() << "This Windows version always draws the capture border.";
+  }
+  EXPECT_TRUE(IsBorderlessCaptureAllowed());
+  EXPECT_TRUE(IsBorderlessCaptureAllowed()) << "The cached answer must not change";
+}
+
+namespace {
+
+// Captures one frame of the primary monitor and returns the BGRA pixels of
+// the |size| x |size| square centered at |center| (monitor coordinates).
+std::vector<uint8_t> CaptureSquare(bool show_cursor, POINT center, int size) {
+  auto device = CreateD3D11Device();
+  auto capture = WgcCapture::ForItem(
+      device, WgcCapture::CreateItemForMonitor(WgcCapture::PrimaryMonitor()),
+      CaptureOptions{show_cursor, true});
+
+  D3D11_TEXTURE2D_DESC desc = {};
+  desc.Width = desc.Height = size;
+  desc.MipLevels = desc.ArraySize = 1;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.SampleDesc.Count = 1;
+  desc.Usage = D3D11_USAGE_STAGING;
+  desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+  winrt::com_ptr<ID3D11Texture2D> staging;
+  winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
+
+  std::mutex mutex;
+  std::condition_variable copied;
+  bool done = false;
+  capture->Start(
+      [&](const CapturedFrame& frame) {
+        std::lock_guard lock(mutex);
+        if (done) return;
+        winrt::com_ptr<ID3D11DeviceContext> context;
+        device->GetImmediateContext(context.put());
+        const D3D11_BOX box = {static_cast<UINT>(center.x - size / 2),
+                               static_cast<UINT>(center.y - size / 2), 0,
+                               static_cast<UINT>(center.x + size / 2),
+                               static_cast<UINT>(center.y + size / 2), 1};
+        context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, frame.texture, 0, &box);
+        done = true;
+        copied.notify_all();
+      },
+      [](const RecorderError&) {});
+  {
+    std::unique_lock lock(mutex);
+    copied.wait_for(lock, 2s, [&] { return done; });
+  }
+  capture->Stop();
+  if (!done) return {};
+
+  winrt::com_ptr<ID3D11DeviceContext> context;
+  device->GetImmediateContext(context.put());
+  D3D11_MAPPED_SUBRESOURCE mapped = {};
+  winrt::check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
+  std::vector<uint8_t> pixels;
+  for (int row = 0; row < size; ++row) {
+    const auto* begin = static_cast<const uint8_t*>(mapped.pData) + row * mapped.RowPitch;
+    pixels.insert(pixels.end(), begin, begin + size * 4);
+  }
+  context->Unmap(staging.get(), 0);
+  return pixels;
+}
+
+}  // namespace
+
+// Moves the mouse to the middle of the primary monitor for a moment.
+TEST_F(WgcCaptureTest, ShowCursorControlsWhetherTheCursorIsDrawn) {
+  // Physical pixels, matching the captured frames.
+  const DPI_AWARENESS_CONTEXT saved_awareness =
+      SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  MONITORINFO info = {sizeof(info)};
+  GetMonitorInfoW(WgcCapture::PrimaryMonitor(), &info);
+  const POINT center = {(info.rcMonitor.right - info.rcMonitor.left) / 2,
+                        (info.rcMonitor.bottom - info.rcMonitor.top) / 2};
+  POINT saved = {};
+  GetCursorPos(&saved);
+  SetCursorPos(info.rcMonitor.left + center.x, info.rcMonitor.top + center.y);
+  std::this_thread::sleep_for(200ms);
+
+  CURSORINFO cursor = {sizeof(cursor)};
+  const bool visible = GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING);
+  constexpr int kSize = 64;
+  const auto without_a = CaptureSquare(false, center, kSize);
+  const auto without_b = CaptureSquare(false, center, kSize);
+  const auto with = CaptureSquare(true, center, kSize);
+  SetCursorPos(saved.x, saved.y);
+  if (saved_awareness) SetThreadDpiAwarenessContext(saved_awareness);
+
+  if (!visible) GTEST_SKIP() << "The mouse cursor is hidden.";
+  ASSERT_FALSE(without_a.empty());
+  ASSERT_FALSE(with.empty());
+  if (without_a != without_b) GTEST_SKIP() << "The screen under the cursor keeps changing.";
+  EXPECT_NE(with, without_a) << "The cursor was not drawn with show_cursor = true";
 }
 
 }  // namespace test
