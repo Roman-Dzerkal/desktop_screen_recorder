@@ -27,3 +27,11 @@ Thumbs.db
 *.dll
 *.so
 *.dylib
+
+# Flutter generated metadata
+.flutter-plugins
+.flutter-plugins-dependencies
+**/.flutter-plugins-dependencies
+
+# Lockfile for the plugin (keep example/pubspec.lock tracked)
+/pubspec.lock
