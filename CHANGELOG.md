@@ -1,3 +1,23 @@
+## 0.2.0
+
+Monitor selection and recording options on Windows.
+
+**Breaking:** `startRecording` takes a `RecordingOptions` object instead of named parameters, and `DesktopScreenRecorder.supportedFps` moved to `RecordingOptions.supportedFps`:
+
+```dart
+// 0.1.0
+await recorder.startRecording(outputPath: path, fps: 30);
+// 0.2.0
+await recorder.startRecording(RecordingOptions(outputPath: path, fps: 30));
+```
+
+* `getMonitors()` lists the connected monitors (`Monitor`: id, name, position, size in physical pixels, primary flag). Pass `RecordingOptions.monitorId` to record a specific monitor; `null` records the primary one, as before. An unknown or disconnected monitor fails with the new `RecorderErrorCode.monitorNotFound`.
+* `showCursor` (default `true`) controls whether the mouse cursor is recorded. Requires Windows 10 version 2004 or later; ignored on older versions.
+* `showBorder` (default `true`): set it to `false` to hide the yellow capture border. Windows 11 only; ignored elsewhere.
+* `quality` (`VideoQuality.low`, `medium`, `high`; default `medium`) sets the bitrate: about 5, 9 and 16 Mbit/s at 1080p30. `medium` matches 0.1.0.
+* `hardwareEncoder` (default `false`) tries the GPU's H.264 encoder first and falls back to software. It uses about 2.5 times less CPU (1080p60: ~40% instead of ~100% of one core), but the NVIDIA driver leaks about 5 OS handles per recording, so it is off by default.
+* Example app: monitor, quality, cursor, border and hardware encoder controls.
+
 ## 0.1.0
 
 First working release: screen recording on Windows.
