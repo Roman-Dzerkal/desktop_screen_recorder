@@ -37,7 +37,7 @@ cd example && flutter run -d windows        # or linux / macos
 cd example && flutter test integration_test -d windows
 ```
 
-Native unit tests (Google Test, Windows and Linux only) are compiled only when the **example** app is built — the plugin CMake files gate them on `include_desktop_screen_recorder_tests`, which the example sets. Build the example first (`cd example && flutter build windows --debug`), then run the generated `desktop_screen_recorder_test` binary from the example's `build/.../plugins/desktop_screen_recorder/` output directory (or from the generated Visual Studio solution on Windows).
+Native unit tests (Google Test, Windows and Linux only) are compiled only when the **example** app is built — the plugin CMake files gate them on `include_desktop_screen_recorder_tests`, which the example sets. Build the example first (`cd example && flutter build windows --debug`), then run `example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe` (add `--gtest_filter=WgcCaptureTest.*` to run a single suite or test). The `WgcCapture` tests capture the real primary monitor, so they need an interactive desktop session.
 
 ## Architecture
 
@@ -66,9 +66,10 @@ Public types (`RecordingState`, `RecordingResult`, `RecorderException`/`Recorder
 
 ## Windows MVP v0.1.0 design (agreed, not yet implemented)
 
-Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C++17 + C++/WinRT: Windows Graphics Capture (D3D11, free-threaded frame pool) → bounded frame queue (drop frames on overload, keep correct timestamps) → BGRA→NV12 conversion → Media Foundation Sink Writer. Planned files under `windows/src/`: `recorder_controller`, `recording_session`, `wgc_capture`, `mf_video_encoder`, `frame_converter`, `recorder_error.h`. Hardware H.264 is not guaranteed, so fall back to the software encoder. Work happens on the `feature/windows-screen-recording` branch.
+Primary monitor only, MP4/H.264, no audio, one session per process, no FFmpeg. C++/WinRT: Windows Graphics Capture (D3D11, free-threaded frame pool) → bounded frame queue (drop frames on overload, keep correct timestamps) → BGRA→NV12 conversion → Media Foundation Sink Writer. Code lives in `windows/src/`. Done: `recorder_error.h` (error codes must match the Dart enum), `capture_source.h` (`ICaptureSource`; a frame's texture is valid only inside the callback, so copy it), `d3d11_device`, `wgc_capture` (primary monitor). Still to do: `recording_session`, `mf_video_encoder`, `frame_converter`, `recorder_controller`. Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt`, and new tests to the test executable there. Hardware H.264 is not guaranteed, so fall back to the software encoder. Work happens on the `feature/windows-screen-recording` branch.
 
 ## Notes
 
+- The plugin and its tests compile as **C++20** (`apply_plugin_settings` in `windows/CMakeLists.txt`). In C++17 mode C++/WinRT includes `<experimental/coroutine>`, which MSVC 14.5x rejects. The example's `apply_standard_settings` adds `/W4 /WX`, so warnings fail the build.
 - `windows/CMakeLists.txt` sets `CMAKE_POLICY_VERSION_MINIMUM 3.5` before fetching googletest 1.11.0; this is needed for newer CMake versions — keep it.
 - `example/analysis_options.yaml` excludes `build/` and the platform directories from analysis.
