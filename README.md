@@ -1,5 +1,7 @@
 # 🎥 Desktop Screen Recorder
 
+![Desktop Screen Recorder — native screen recording for Flutter desktop apps](https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png)
+
 **Native desktop screen recording for Flutter.**
 
 An open-source Flutter plugin focused on bringing reliable, high-performance screen recording to desktop applications.
@@ -12,9 +14,9 @@ Built with a **Windows-first approach**, with the long-term goal of supporting W
 ![Status](https://img.shields.io/badge/Status-Early_Release-yellow)
 ![Contributions](https://img.shields.io/badge/Contributions-Welcome-brightgreen)
 
-> 🚀 **v0.1.0 — first working release (Windows)**
+> 🚀 **v0.2.0 — monitor selection and recording options (Windows)**
 >
-> Records the primary monitor to MP4 (H.264) on Windows. macOS and Linux are planned. See **Known limitations** below before using it in production.
+> Records any monitor to MP4 (H.264) on Windows, with quality presets, cursor and border control and an opt-in hardware encoder. macOS and Linux are planned. See **Known limitations** below before using it in production.
 
 ## ✨ Vision
 
@@ -33,17 +35,21 @@ Desktop Screen Recorder aims to provide:
 
 | Platform | Status |
 |---|---|
-| 🪟 Windows | ✅ Available (v0.1.0) |
+| 🪟 Windows | ✅ Available (v0.2.0) |
 | 🍎 macOS | 📋 Planned |
 | 🐧 Linux | 📋 Planned |
 
 The initial implementation targets Windows using native technologies such as **Windows Graphics Capture**, **Direct3D 11**, and **Media Foundation**.
 
-## ✅ Features (v0.1.0, Windows)
+## ✅ Features (v0.2.0, Windows)
 
-- 🖥️ Records the **primary monitor** at its native resolution (odd sizes are rounded down to even).
+- 🖥️ Records **any connected monitor** at its native resolution (odd sizes are rounded down to even). `getMonitors()` lists monitors with their name, position and size; the primary monitor is the default.
 - 🎬 **MP4 / H.264** output through Media Foundation — no FFmpeg or other bundled binaries.
 - ⏱️ **Constant frame rate**: 15, 24, 30 or 60 fps. The last frame is repeated on a static screen and frames are skipped when the encoder lags, so the video length matches the real recording time.
+- 🎚️ **Quality presets** `low`, `medium`, `high` (about 5, 9 and 16 Mbit/s at 1080p30).
+- 🖱️ **Mouse cursor** on or off (Windows 10 2004+).
+- 🟨 **Hide the yellow capture border** (Windows 11).
+- ⚡ **Opt-in hardware H.264 encoder** with automatic fallback to software — about 2.5× less CPU.
 - 🔁 **Recording states** (`idle`, `starting`, `recording`, `stopping`, `error`) as a `Stream`.
 - 🧯 **Typed errors** — `RecorderException` with a `RecorderErrorCode`; a failure during recording is reported on the state stream and the session is released automatically.
 - ✅ `stopRecording()` completes only after the MP4 is finalized and returns its path, duration and size.
@@ -52,13 +58,14 @@ The initial implementation targets Windows using native technologies such as **W
 ## ⚠️ Known limitations
 
 - **Windows only** (Windows 10 version 1903 or later). On macOS and Linux every call fails with `RecorderErrorCode.unsupportedPlatform`.
-- **Primary monitor only** — no monitor, window or region selection yet.
+- **One monitor per recording** — no window or region capture yet, and the output always has the monitor's resolution.
 - **No audio** — video only.
-- **Software H.264 encoder.** The hardware encoder is disabled for now because of a handle leak in some GPU drivers. At 1080p this costs roughly half a CPU core at 15 fps, close to one core at 30 fps and 1–1.5 cores at 60 fps.
+- **Software H.264 encoder by default.** At 1080p it uses roughly half a CPU core at 15–30 fps and about one core at 60 fps, more when the screen changes a lot. The hardware encoder (`hardwareEncoder: true`) uses about 2.5× less CPU, but the NVIDIA driver leaks about 5 OS handles per recording — fine for a few recordings per session, not for an app that records around the clock.
+- The bitrate is an average over a few seconds: very short recordings (1–2 s) can be up to twice as large as the preset suggests.
 - Frames are copied through system memory before encoding (no zero-copy GPU path yet).
-- On Windows 11 the system draws a **yellow border** around the captured screen while recording.
+- The yellow capture border can only be hidden on Windows 11; the cursor setting needs Windows 10 version 2004 or later. On older versions these options are ignored.
 - One recording at a time per process.
-- Unplugging or changing the primary monitor during a recording has not been tested manually yet.
+- Unplugging a monitor during a recording has not been tested manually yet.
 
 ## 🗺️ Roadmap
 
@@ -74,15 +81,16 @@ The initial implementation targets Windows using native technologies such as **W
 
 ### Phase 2 — Extended Recording Features
 
-- [ ] Select a specific monitor
+- [x] Select a specific monitor
 - [ ] Capture individual application windows
 - [ ] Capture a screen region
 - [ ] System audio and microphone recording
 - [ ] Pause and resume
-- [ ] Show or hide the mouse cursor
-- [ ] Capture without the Windows 11 yellow border
-- [ ] Configure recording quality and resolution
-- [ ] Opt-in hardware H.264 encoder
+- [x] Show or hide the mouse cursor
+- [x] Capture without the Windows 11 yellow border
+- [x] Configure recording quality
+- [ ] Limit the output resolution
+- [x] Opt-in hardware H.264 encoder
 - [ ] Zero-copy GPU encoding to reduce CPU usage
 - [ ] Expand automated testing
 
@@ -106,10 +114,17 @@ final recorder = DesktopScreenRecorder();
 
 recorder.states.listen((state) => print('State: $state'));
 
+final monitors = await recorder.getMonitors(); // primary first
+
 await recorder.startRecording(
-  const RecordingOptions(
+  RecordingOptions(
     outputPath: r'C:\Videos\recording.mp4',
-    fps: 30, // 15, 24, 30 or 60
+    fps: 30,                          // 15, 24, 30 or 60
+    monitorId: monitors.first.id,     // null = primary monitor
+    quality: VideoQuality.high,       // low, medium (default), high
+    showCursor: true,
+    showBorder: false,                // Windows 11 only
+    hardwareEncoder: false,           // opt-in, see Known limitations
   ),
 );
 
@@ -117,7 +132,9 @@ final result = await recorder.stopRecording();
 print('${result.path}: ${result.duration}, ${result.width}x${result.height}');
 ```
 
-Errors are thrown as `RecorderException` with a typed `code` (for example `alreadyRecording`, `invalidOutputPath`, `captureUnavailable`).
+Errors are thrown as `RecorderException` with a typed `code` (for example `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `captureUnavailable`).
+
+**Upgrading from 0.1.0:** `startRecording(outputPath: path, fps: 30)` became `startRecording(RecordingOptions(outputPath: path, fps: 30))`.
 
 ## 📦 Installation
 
@@ -127,7 +144,7 @@ The package is available on [pub.dev](https://pub.dev/packages/desktop_screen_re
 flutter pub add desktop_screen_recorder
 ```
 
-**Note:** Version 0.1.0 supports Windows only. Earlier versions (0.0.1) were an empty plugin skeleton without a recording API.
+**Note:** Version 0.2.0 supports Windows only. Earlier versions (0.0.1) were an empty plugin skeleton without a recording API.
 
 ## 🛠️ Development
 
