@@ -9,6 +9,7 @@
 
 #include <memory>
 
+#include "src/monitor_provider.h"
 #include "src/recorder_controller.h"
 #include "src/ui_dispatcher.h"
 
@@ -22,6 +23,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
 
   DesktopScreenRecorderPlugin(std::unique_ptr<IUiDispatcher> dispatcher,
+                              std::shared_ptr<const IMonitorProvider> monitors,
                               RecorderController::SessionFactory session_factory);
 
   ~DesktopScreenRecorderPlugin() override;
@@ -41,6 +43,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
  private:
   using Result = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>;
 
+  void HandleGetMonitors(Result result);
   void HandleStartRecording(const flutter::EncodableValue* arguments, Result result);
   void HandleStopRecording(Result result);
   void OnStateChanged(RecordingState state, const RecorderError* async_error);
@@ -50,6 +53,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> state_channel_;
 
   std::unique_ptr<IUiDispatcher> dispatcher_;
+  std::shared_ptr<const IMonitorProvider> monitors_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> event_sink_;
   // Last: destroyed first, so no controller callback outlives the members
   // above.

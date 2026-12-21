@@ -104,7 +104,7 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
                   generation] {
     std::optional<RecorderError> error;
     try {
-      auto session = factory_();
+      auto session = factory_(options);
       session->Start(options, [this, generation](const RecorderError& e) {
         OnSessionError(generation, e);
       });

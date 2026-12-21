@@ -37,7 +37,10 @@ struct RecordingResult {
 // background thread, so callbacks are invoked from background threads.
 class RecorderController {
  public:
-  using SessionFactory = std::function<std::unique_ptr<IRecordingSession>()>;
+  // Creates the session for the given options. Called on the executor
+  // thread; may throw RecorderErrorException (e.g. kMonitorNotFound).
+  using SessionFactory =
+      std::function<std::unique_ptr<IRecordingSession>(const RecordingOptions& options)>;
   // |async_error| is set only for failures that happen while recording,
   // which no pending Start/Stop call can report. Called with the state lock
   // held: it must not call back into the controller.
