@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'desktop_screen_recorder_platform_interface.dart';
+import 'src/enums/recording_state.dart';
+import 'src/exceptions/recorder_exception.dart';
+import 'src/models/recording_result.dart';
 
 /// An implementation of [DesktopScreenRecorderPlatform] that uses method channels.
 class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
@@ -9,9 +12,73 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
   @visibleForTesting
   final methodChannel = const MethodChannel('desktop_screen_recorder');
 
+  /// The event channel the native side uses to push state changes.
+  ///
+  /// Events are state names (`String`); failures arrive as stream errors
+  /// (`PlatformException`) and are converted to [RecorderException].
+  @visibleForTesting
+  final stateChannel = const EventChannel('desktop_screen_recorder/states');
+
+  Stream<RecordingState>? _states;
+
   @override
   Future<String?> getPlatformVersion() async {
     final version = await methodChannel.invokeMethod<String>('getPlatformVersion');
     return version;
+  }
+
+  @override
+  Future<void> startRecording({required String outputPath, required int fps}) {
+    return _guard(() => methodChannel.invokeMethod<void>('startRecording', {
+          'outputPath': outputPath,
+          'fps': fps,
+        }));
+  }
+
+  @override
+  Future<RecordingResult> stopRecording() {
+    return _guard(() async {
+      final map = await methodChannel.invokeMapMethod<Object?, Object?>('stopRecording');
+      if (map == null) {
+        throw const RecorderException(
+          RecorderErrorCode.finalizationFailed,
+          'Native stopRecording returned no result.',
+        );
+      }
+      return RecordingResult.fromMap(map);
+    });
+  }
+
+  @override
+  Future<RecordingState> getState() {
+    return _guard(() async {
+      final name = await methodChannel.invokeMethod<String>('getState');
+      return RecordingState.fromName(name!);
+    });
+  }
+
+  @override
+  Stream<RecordingState> get states {
+    return _states ??= stateChannel
+        .receiveBroadcastStream()
+        .map((event) => RecordingState.fromName(event as String))
+        .handleError(
+          (Object e) => throw RecorderException.fromPlatformException(e as PlatformException),
+          test: (e) => e is PlatformException,
+        )
+        .asBroadcastStream();
+  }
+
+  Future<T> _guard<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on PlatformException catch (e) {
+      throw RecorderException.fromPlatformException(e);
+    } on MissingPluginException {
+      throw const RecorderException(
+        RecorderErrorCode.unsupportedPlatform,
+        'Screen recording is not implemented on this platform.',
+      );
+    }
   }
 }
