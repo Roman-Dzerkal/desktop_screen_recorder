@@ -29,11 +29,92 @@ void main() {
     messenger.setMockStreamHandler(stateChannel, null);
   });
 
-  test('startRecording sends outputPath and fps', () async {
+  test('startRecording sends all options', () async {
     mockHandler((_) async => null);
-    await platform.startRecording(outputPath: r'C:\v\a.mp4', fps: 60);
+    await platform.startRecording(const RecordingOptions(
+      outputPath: r'C:\v\a.mp4',
+      fps: 60,
+      monitorId: r'\\.\DISPLAY2',
+      showCursor: false,
+      showBorder: false,
+      quality: VideoQuality.high,
+      hardwareEncoder: true,
+    ));
     expect(calls.single.method, 'startRecording');
-    expect(calls.single.arguments, {'outputPath': r'C:\v\a.mp4', 'fps': 60});
+    expect(calls.single.arguments, {
+      'outputPath': r'C:\v\a.mp4',
+      'fps': 60,
+      'monitorId': r'\\.\DISPLAY2',
+      'showCursor': false,
+      'showBorder': false,
+      'quality': 'high',
+      'hardwareEncoder': true,
+    });
+  });
+
+  test('startRecording sends a null monitorId for the primary monitor', () async {
+    mockHandler((_) async => null);
+    await platform.startRecording(const RecordingOptions(outputPath: 'a.mp4'));
+    expect((calls.single.arguments as Map)['monitorId'], isNull);
+    expect((calls.single.arguments as Map)['quality'], 'medium');
+  });
+
+  test('getMonitors parses the monitor list', () async {
+    mockHandler((_) async => [
+          {
+            'id': r'\\.\DISPLAY1',
+            'name': 'Dell U2720Q',
+            'x': 0,
+            'y': 0,
+            'width': 3840,
+            'height': 2160,
+            'isPrimary': true,
+          },
+          {
+            'id': r'\\.\DISPLAY2',
+            'name': null,
+            'x': -1920,
+            'y': 120,
+            'width': 1920,
+            'height': 1080,
+            'isPrimary': false,
+          },
+        ]);
+    expect(await platform.getMonitors(), const [
+      Monitor(
+        id: r'\\.\DISPLAY1',
+        name: 'Dell U2720Q',
+        x: 0,
+        y: 0,
+        width: 3840,
+        height: 2160,
+        isPrimary: true,
+      ),
+      Monitor(
+        id: r'\\.\DISPLAY2',
+        name: '',
+        x: -1920,
+        y: 120,
+        width: 1920,
+        height: 1080,
+        isPrimary: false,
+      ),
+    ]);
+    expect(calls.single.method, 'getMonitors');
+  });
+
+  test('getMonitors maps a null reply to an empty list', () async {
+    mockHandler((_) async => null);
+    expect(await platform.getMonitors(), isEmpty);
+  });
+
+  test('monitorNotFound native error is recognized', () async {
+    mockHandler((_) async => throw PlatformException(code: 'monitorNotFound'));
+    await expectLater(
+      platform.startRecording(const RecordingOptions(outputPath: 'a.mp4', monitorId: 'x')),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.monitorNotFound)),
+    );
   });
 
   test('stopRecording parses the result map', () async {
@@ -66,7 +147,7 @@ void main() {
           details: {'hresult': 1},
         ));
     await expectLater(
-      platform.startRecording(outputPath: 'a.mp4', fps: 30),
+      platform.startRecording(const RecordingOptions(outputPath: 'a.mp4')),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.alreadyRecording)
           .having((e) => e.message, 'message', 'busy')

@@ -64,7 +64,7 @@ class _RecorderPageState extends State<RecorderPage> {
       _result = null;
     });
     try {
-      await _recorder.startRecording(outputPath: _newOutputPath(), fps: _fps);
+      await _recorder.startRecording(RecordingOptions(outputPath: _newOutputPath(), fps: _fps));
     } on RecorderException catch (e) {
       setState(() => _error = '$e');
     }
@@ -102,8 +102,8 @@ class _RecorderPageState extends State<RecorderPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('State: ${_state.name}', key: const Key('state'),
-                style: Theme.of(context).textTheme.headlineSmall),
+            Text('State: ${_state.name}',
+                key: const Key('state'), style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -111,7 +111,7 @@ class _RecorderPageState extends State<RecorderPage> {
                 const SizedBox(width: 8),
                 SegmentedButton<int>(
                   segments: [
-                    for (final fps in DesktopScreenRecorder.supportedFps)
+                    for (final fps in RecordingOptions.supportedFps)
                       ButtonSegment(value: fps, label: Text('$fps')),
                   ],
                   selected: {_fps},

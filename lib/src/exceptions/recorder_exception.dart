@@ -35,6 +35,9 @@ enum RecorderErrorCode {
   /// The MP4 file could not be finalized.
   finalizationFailed,
 
+  /// The requested monitor does not exist, e.g. it was disconnected.
+  monitorNotFound,
+
   /// A code not known to this version of the plugin.
   unknown;
 
