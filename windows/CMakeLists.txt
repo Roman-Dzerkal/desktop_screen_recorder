@@ -20,7 +20,23 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/capture_source.h"
+  "src/d3d11_device.cpp"
+  "src/d3d11_device.h"
+  "src/recorder_error.h"
+  "src/wgc_capture.cpp"
+  "src/wgc_capture.h"
 )
+
+# System libraries used by the native recorder (Direct3D 11, WinRT).
+set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp)
+
+# C++/WinRT needs C++20: in C++17 mode it falls back to <experimental/coroutine>,
+# which recent MSVC versions reject.
+function(apply_plugin_settings TARGET)
+  target_compile_features(${TARGET} PRIVATE cxx_std_20)
+  target_link_libraries(${TARGET} PRIVATE ${PLUGIN_SYSTEM_LIBRARIES})
+endfunction()
 
 # Define the plugin library target. Its name must not be changed (see comment
 # on PLUGIN_NAME above).
@@ -47,6 +63,7 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
+apply_plugin_settings(${PLUGIN_NAME})
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
@@ -83,12 +100,14 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/desktop_screen_recorder_plugin_test.cpp
+  test/wgc_capture_test.cpp
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
 target_include_directories(${TEST_RUNNER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(${TEST_RUNNER} PRIVATE flutter_wrapper_plugin)
 target_link_libraries(${TEST_RUNNER} PRIVATE gtest_main gmock)
+apply_plugin_settings(${TEST_RUNNER})
 # flutter_wrapper_plugin has link dependencies on the Flutter DLL.
 add_custom_command(TARGET ${TEST_RUNNER} POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -1,0 +1,158 @@
+#include "wgc_capture.h"
+
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+
+#include <utility>
+
+#include "d3d11_device.h"
+
+namespace desktop_screen_recorder {
+
+namespace wgc = winrt::Windows::Graphics::Capture;
+using winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
+
+namespace {
+
+// Two buffers let WGC render the next frame while we consume the current one.
+constexpr int32_t kFramePoolBuffers = 2;
+
+}  // namespace
+
+bool WgcCapture::IsSupported() {
+  try {
+    return wgc::GraphicsCaptureSession::IsSupported();
+  } catch (const winrt::hresult_error&) {
+    return false;  // The WinRT class is missing on old Windows versions.
+  }
+}
+
+std::unique_ptr<WgcCapture> WgcCapture::ForPrimaryMonitor(
+    winrt::com_ptr<ID3D11Device> device) {
+  if (!IsSupported()) {
+    throw RecorderErrorException(
+        ErrorCode::kUnsupportedPlatform,
+        "Windows Graphics Capture requires Windows 10 version 1903 or later.");
+  }
+
+  HMONITOR monitor = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  wgc::GraphicsCaptureItem item{nullptr};
+  HRESULT hr = E_FAIL;
+  try {
+    auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem,
+                                                 IGraphicsCaptureItemInterop>();
+    hr = interop->CreateForMonitor(monitor,
+                                   winrt::guid_of<wgc::GraphicsCaptureItem>(),
+                                   winrt::put_abi(item));
+  } catch (const winrt::hresult_error& e) {
+    hr = e.code();
+  }
+  if (FAILED(hr) || !item) {
+    throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
+                                 "Failed to create a capture item for the "
+                                 "primary monitor.",
+                                 hr);
+  }
+  return std::unique_ptr<WgcCapture>(
+      new WgcCapture(std::move(device), std::move(item)));
+}
+
+WgcCapture::WgcCapture(winrt::com_ptr<ID3D11Device> device,
+                       wgc::GraphicsCaptureItem item)
+    : device_(std::move(device)), item_(std::move(item)), size_(item_.Size()) {}
+
+WgcCapture::~WgcCapture() { Stop(); }
+
+uint32_t WgcCapture::width() const { return static_cast<uint32_t>(size_.Width); }
+
+uint32_t WgcCapture::height() const {
+  return static_cast<uint32_t>(size_.Height);
+}
+
+void WgcCapture::Start(FrameHandler on_frame, ErrorHandler on_error) {
+  {
+    std::lock_guard lock(callback_mutex_);
+    on_frame_ = std::move(on_frame);
+    on_error_ = std::move(on_error);
+    running_ = true;
+  }
+  try {
+    // Free-threaded: frames arrive on a worker thread, not the Flutter UI
+    // thread, and do not need a dispatcher queue.
+    pool_ = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
+        CreateWinrtDevice(device_.get()),
+        DirectXPixelFormat::B8G8R8A8UIntNormalized, kFramePoolBuffers, size_);
+    frame_arrived_ = pool_.FrameArrived(winrt::auto_revoke,
+                                        {this, &WgcCapture::OnFrameArrived});
+    item_closed_ =
+        item_.Closed(winrt::auto_revoke, {this, &WgcCapture::OnItemClosed});
+    session_ = pool_.CreateCaptureSession(item_);
+    session_.StartCapture();
+  } catch (const winrt::hresult_error& e) {
+    Stop();
+    throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
+                                 "Failed to start screen capture: " +
+                                     winrt::to_string(e.message()),
+                                 e.code());
+  }
+}
+
+void WgcCapture::Stop() {
+  {
+    // Waits for an in-flight handler; none runs after this block.
+    std::lock_guard lock(callback_mutex_);
+    running_ = false;
+    on_frame_ = nullptr;
+    on_error_ = nullptr;
+  }
+  frame_arrived_.revoke();
+  item_closed_.revoke();
+  if (session_) {
+    session_.Close();
+    session_ = nullptr;
+  }
+  if (pool_) {
+    pool_.Close();
+    pool_ = nullptr;
+  }
+}
+
+void WgcCapture::OnFrameArrived(const wgc::Direct3D11CaptureFramePool& pool,
+                                const winrt::Windows::Foundation::IInspectable&) {
+  try {
+    wgc::Direct3D11CaptureFrame frame = pool.TryGetNextFrame();
+    if (!frame) return;
+
+    auto access = frame.Surface().as<
+        ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+    winrt::com_ptr<ID3D11Texture2D> texture;
+    winrt::check_hresult(
+        access->GetInterface(IID_PPV_ARGS(texture.put())));
+
+    const auto content = frame.ContentSize();
+    CapturedFrame captured{texture.get(), frame.SystemRelativeTime().count(),
+                           static_cast<uint32_t>(content.Width),
+                           static_cast<uint32_t>(content.Height)};
+
+    std::lock_guard lock(callback_mutex_);
+    if (running_ && on_frame_) on_frame_(captured);
+  } catch (const winrt::hresult_error& e) {
+    ReportError({ErrorCode::kRecordingFailed,
+                 "Failed to read a captured frame: " +
+                     winrt::to_string(e.message()),
+                 e.code()});
+  }
+}
+
+void WgcCapture::OnItemClosed(const wgc::GraphicsCaptureItem&,
+                              const winrt::Windows::Foundation::IInspectable&) {
+  ReportError({ErrorCode::kCaptureUnavailable,
+               "The captured monitor is no longer available.", std::nullopt});
+}
+
+void WgcCapture::ReportError(const RecorderError& error) {
+  std::lock_guard lock(callback_mutex_);
+  if (running_ && on_error_) on_error_(error);
+}
+
+}  // namespace desktop_screen_recorder
