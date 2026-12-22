@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:desktop_screen_recorder/desktop_screen_recorder.dart';
 import 'package:flutter/material.dart';
 
+import 'audio_panel.dart';
+import 'output_paths.dart';
+import 'screenshot_panel.dart';
 import 'source_picker.dart';
 
 void main() {
@@ -45,6 +48,9 @@ class _RecorderPageState extends State<RecorderPage> {
   bool _showBorder = true;
   VideoQuality _quality = VideoQuality.medium;
   bool _hardwareEncoder = false;
+  List<AudioDevice> _audioDevices = const [];
+  AudioChoice _audio = const AudioChoice();
+  String? _screenshotMessage;
   RecordingResult? _result;
   String? _error;
 
@@ -77,10 +83,12 @@ class _RecorderPageState extends State<RecorderPage> {
     try {
       final monitors = await _recorder.getMonitors();
       final windows = await _recorder.getWindows();
+      final audioDevices = await _recorder.getAudioDevices();
       if (!mounted) return;
       setState(() {
         _monitors = monitors;
         _windows = windows;
+        _audioDevices = audioDevices;
       });
     } on RecorderException catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -89,16 +97,18 @@ class _RecorderPageState extends State<RecorderPage> {
 
   bool get _canEdit => _state == RecordingState.idle || _state == RecordingState.error;
   bool get _canStart => _canEdit && _source != null;
+  bool get _isActive => _state == RecordingState.recording || _state == RecordingState.paused;
 
   Future<void> _start() async {
     setState(() {
       _error = null;
       _result = null;
     });
+    final path = OutputPaths.video();
     try {
       await _recorder.startRecording(
         RecordingOptions(
-          outputPath: _newOutputPath(),
+          outputPath: path,
           fps: _fps,
           source: _source,
           showCursor: _showCursor,
@@ -106,6 +116,7 @@ class _RecorderPageState extends State<RecorderPage> {
           quality: _quality,
           resolution: _resolution,
           hardwareEncoder: _hardwareEncoder,
+          audio: _audio.toOptions(path),
         ),
       );
     } on RecorderException catch (e) {
@@ -122,6 +133,44 @@ class _RecorderPageState extends State<RecorderPage> {
     }
   }
 
+  Future<void> _togglePause() async {
+    try {
+      if (_state == RecordingState.paused) {
+        await _recorder.resumeRecording();
+      } else {
+        await _recorder.pauseRecording();
+      }
+    } on RecorderException catch (e) {
+      setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _takeScreenshot(ScreenshotChoice choice) async {
+    setState(() {
+      _error = null;
+      _screenshotMessage = null;
+    });
+    try {
+      final screenshot = await _recorder.takeScreenshot(ScreenshotOptions(
+        destination: choice.toClipboard
+            ? const ScreenshotDestination.clipboard()
+            : ScreenshotDestination.file(
+                OutputPaths.image(choice.format.extensions.first.substring(1))),
+        source: _source!,
+        format: choice.format,
+        quality: choice.quality,
+        showCursor: _showCursor,
+        resolution: _resolution,
+      ));
+      final size = '${screenshot.width}x${screenshot.height}';
+      setState(() => _screenshotMessage = screenshot.path == null
+          ? 'Screenshot copied to the clipboard ($size)'
+          : 'Screenshot saved: ${screenshot.path} ($size)');
+    } on RecorderException catch (e) {
+      setState(() => _error = '$e');
+    }
+  }
+
   static String _resolutionLabel(VideoResolution resolution) => switch (resolution) {
         VideoResolution.original => 'Original',
         VideoResolution.p720 => '720p',
@@ -129,19 +178,6 @@ class _RecorderPageState extends State<RecorderPage> {
         VideoResolution.p1440 => '1440p',
         VideoResolution.p2160 => '2160p',
       };
-
-  /// `%USERPROFILE%\Videos\recording_<timestamp>.mp4`, or the temp directory.
-  String _newOutputPath() {
-    final videos = Directory('${Platform.environment['USERPROFILE']}\\Videos');
-    final directory = videos.existsSync() ? videos : Directory.systemTemp;
-    final timestamp = DateTime.now()
-        .toIso8601String()
-        .split('.')
-        .first
-        .replaceAll(RegExp(r'[-:]'), '')
-        .replaceFirst('T', '_');
-    return '${directory.path}\\recording_$timestamp.mp4';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +282,14 @@ class _RecorderPageState extends State<RecorderPage> {
               ),
             ),
             const SizedBox(height: 16),
+            Text('Audio', style: Theme.of(context).textTheme.titleMedium),
+            AudioPanel(
+              value: _audio,
+              devices: _audioDevices,
+              enabled: _canEdit,
+              onChanged: (audio) => setState(() => _audio = audio),
+            ),
+            const SizedBox(height: 16),
             Row(
               children: [
                 FilledButton.icon(
@@ -256,8 +300,15 @@ class _RecorderPageState extends State<RecorderPage> {
                 ),
                 const SizedBox(width: 12),
                 OutlinedButton.icon(
+                  key: const Key('pause'),
+                  onPressed: _isActive ? _togglePause : null,
+                  icon: Icon(_state == RecordingState.paused ? Icons.play_arrow : Icons.pause),
+                  label: Text(_state == RecordingState.paused ? 'Resume' : 'Pause'),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
                   key: const Key('stop'),
-                  onPressed: _state == RecordingState.recording ? _stop : null,
+                  onPressed: _isActive ? _stop : null,
                   icon: const Icon(Icons.stop),
                   label: const Text('Stop'),
                 ),
@@ -267,6 +318,8 @@ class _RecorderPageState extends State<RecorderPage> {
             if (result != null) ...[
               SelectableText('Saved: ${result.path}', key: const Key('result')),
               Text('Duration: ${result.duration}, size: ${result.width}x${result.height}'),
+              if (result.audioPath != null)
+                SelectableText('Audio: ${result.audioPath}', key: const Key('audioResult')),
               if (result.endReason == RecordingEndReason.sourceClosed)
                 const Text('The recorded window or monitor went away; the file was saved.',
                     key: Key('sourceClosed')),
@@ -277,6 +330,16 @@ class _RecorderPageState extends State<RecorderPage> {
                 label: const Text('Show in Explorer'),
               ),
             ],
+            const SizedBox(height: 24),
+            const Divider(),
+            Text('Screenshot', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            ScreenshotPanel(enabled: _canStart, onTake: _takeScreenshot),
+            if (_screenshotMessage != null) ...[
+              const SizedBox(height: 8),
+              SelectableText(_screenshotMessage!, key: const Key('screenshotResult')),
+            ],
+            const SizedBox(height: 16),
             if (_error != null)
               SelectableText(_error!,
                   key: const Key('error'),
