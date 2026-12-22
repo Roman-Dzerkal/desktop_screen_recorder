@@ -16,7 +16,7 @@
 namespace desktop_screen_recorder {
 
 // Mirrors RecordingState in lib/src/enums/recording_state.dart.
-enum class RecordingState { kIdle, kStarting, kRecording, kStopping, kError };
+enum class RecordingState { kIdle, kStarting, kRecording, kPaused, kStopping, kError };
 
 // Name sent to Dart. Must match the Dart enum.
 const char* RecordingStateName(RecordingState state);
@@ -39,12 +39,14 @@ struct RecordingResult {
 // Owns the recorder state machine and enforces one session at a time:
 //
 //   idle/error --Start--> starting --> recording --Stop--> stopping --> idle
+//   recording --Pause--> paused --Resume--> recording
+//   paused --Stop--> stopping
 //
-// A failed start or stop, or a failure while recording, moves to error;
-// a new recording can be started from there. When the recorded monitor or
-// window goes away, the recording finishes on its own: recording -> stopping
-// -> idle, with the file finalized. Session work runs on a
-// background thread, so callbacks are invoked from background threads.
+// A failed start or stop, or a failure while recording or paused, moves to
+// error; a new recording can be started from there. When the recorded
+// monitor or window goes away, the recording finishes on its own: recording
+// or paused -> stopping -> idle, with the file finalized. Session work runs
+// on a background thread, so callbacks are invoked from background threads.
 class RecorderController {
  public:
   // Creates the session for the given options. Called on the executor
@@ -79,8 +81,16 @@ class RecorderController {
   // synchronously; otherwise completes from a background thread.
   void Start(RecordingOptions options, StartCallback done);
 
-  // Fails with kNotRecording synchronously if nothing is being recorded.
+  // Fails with kNotRecording synchronously if nothing is being recorded;
+  // a paused recording is stopped too.
   void Stop(StopCallback done);
+
+  // Pauses the recording (state paused). Fails with kNotRecording unless the
+  // state is recording. The session is paused on the session thread, in
+  // order with Stop().
+  std::optional<RecorderError> Pause();
+  // Resumes a paused recording. Fails with kNotPaused unless paused.
+  std::optional<RecorderError> Resume();
 
   // Runs |task| on the session thread, which uses COM in the multithreaded
   // apartment, unless a recording is in progress: then it fails with

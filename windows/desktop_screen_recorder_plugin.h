@@ -55,6 +55,8 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   void HandleGetAudioDevices(Result result);
   void HandleStartRecording(const flutter::EncodableValue* arguments, Result result);
   void HandleStopRecording(Result result);
+  // Replies with nothing, or with |error|.
+  void ReplyDone(const std::optional<RecorderError>& error, Result result);
   void HandleTakeScreenshot(const flutter::EncodableValue* arguments, Result result);
   void OnStateChanged(RecordingState state, const RecorderError* async_error);
   void OnRecordingFinished(const RecordingResult& result);

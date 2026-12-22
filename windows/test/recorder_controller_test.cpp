@@ -204,6 +204,61 @@ TEST_F(RecorderControllerTest, ClosedSourceFinishesTheRecordingNormally) {
   EXPECT_FALSE(Start().has_value()) << "A new recording must be possible";
 }
 
+TEST_F(RecorderControllerTest, PauseAndResumeGoThroughStatesInOrder) {
+  ASSERT_FALSE(Start().has_value());
+  EXPECT_FALSE(controller_->Pause().has_value());
+  EXPECT_EQ(controller_->state(), RecordingState::kPaused);
+  EXPECT_FALSE(controller_->Resume().has_value());
+  EXPECT_EQ(controller_->state(), RecordingState::kRecording);
+  EXPECT_FALSE(controller_->Pause().has_value());
+
+  // A paused recording can be stopped; the session work is in order.
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
+  EXPECT_EQ(control_->paused, 2);
+  EXPECT_EQ(control_->resumed, 1);
+  EXPECT_EQ(control_->stopped, 1);
+  EXPECT_EQ(states(), (std::vector<RecordingState>{
+                          RecordingState::kStarting, RecordingState::kRecording,
+                          RecordingState::kPaused, RecordingState::kRecording,
+                          RecordingState::kPaused, RecordingState::kStopping,
+                          RecordingState::kIdle}));
+}
+
+TEST_F(RecorderControllerTest, PauseAndResumeFailInTheWrongState) {
+  EXPECT_EQ(controller_->Pause()->code, ErrorCode::kNotRecording);
+  EXPECT_EQ(controller_->Resume()->code, ErrorCode::kNotPaused);
+  ASSERT_FALSE(Start().has_value());
+  EXPECT_EQ(controller_->Resume()->code, ErrorCode::kNotPaused);
+  ASSERT_FALSE(controller_->Pause().has_value());
+  EXPECT_EQ(controller_->Pause()->code, ErrorCode::kNotRecording);
+  EXPECT_TRUE(controller_->RunWhenIdle([] {}).has_value()) << "Paused is not idle";
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(Stop()));
+  EXPECT_EQ(controller_->Resume()->code, ErrorCode::kNotPaused);
+  EXPECT_EQ(control_->paused, 1);
+  EXPECT_EQ(control_->resumed, 0);
+}
+
+TEST_F(RecorderControllerTest, ClosedSourceWhilePausedFinishesTheRecording) {
+  ASSERT_FALSE(Start().has_value());
+  ASSERT_FALSE(controller_->Pause().has_value());
+  control_->CloseSourceAsync();
+  ASSERT_TRUE(WaitUntil([&] { return controller_->state() == RecordingState::kIdle; }));
+  const auto results = finished();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_EQ(results[0].end_reason, EndReason::kSourceClosed);
+}
+
+TEST_F(RecorderControllerTest, FailureWhilePausedIsReported) {
+  ASSERT_FALSE(Start().has_value());
+  ASSERT_FALSE(controller_->Pause().has_value());
+  control_->FailAsync({ErrorCode::kCaptureUnavailable, "monitor gone", std::nullopt});
+  EXPECT_EQ(controller_->state(), RecordingState::kError);
+  ASSERT_TRUE(WaitUntil([this] { return control_->stopped == 1; }));
+  std::lock_guard lock(mutex_);
+  ASSERT_EQ(async_errors_.size(), 1u);
+}
+
 TEST_F(RecorderControllerTest, StopReportsAFinishedRecording) {
   ASSERT_FALSE(Start().has_value());
   ASSERT_TRUE(std::holds_alternative<RecordingResult>(Stop()));

@@ -62,10 +62,12 @@ class RecordingSession final : public IRecordingSession {
   // Returns once the first frame has been captured.
   void Start(const RecordingOptions& options, ErrorHandler on_error,
              ClosedHandler on_source_closed) override;
+  void Pause() override;
+  void Resume() override;
   RecordingSummary Stop() override;
 
  private:
-  void Run(std::chrono::steady_clock::time_point start);
+  void Run();
   void Halt();
   void Fail(const RecorderError& error);
   void OnSourceClosed();
@@ -91,6 +93,10 @@ class RecordingSession final : public IRecordingSession {
   std::mutex mutex_;
   std::condition_variable wake_;
   bool stop_requested_ = false;
+  bool paused_ = false;
+  int64_t paused_at_hns_ = 0;  // QPC time of the current pause.
+  // Wall-clock time of video frame 0, moved forward by every pause.
+  std::chrono::steady_clock::time_point start_;
   std::optional<RecorderError> error_;
   bool source_closed_ = false;
   int64_t frames_in_timeline_ = 0;  // Index of the last written frame + 1.

@@ -82,7 +82,8 @@ void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_er
       throw;
     }
   }
-  worker_ = std::thread(&RecordingSession::Run, this, start);
+  start_ = start;  // The worker is not running yet.
+  worker_ = std::thread(&RecordingSession::Run, this);
 }
 
 RecordingSummary RecordingSession::Stop() {
@@ -126,6 +127,31 @@ RecordingSummary RecordingSession::Stop() {
   return {video_size_.width, video_size_.height, TimestampHns(frames)};
 }
 
+void RecordingSession::Pause() {
+  const int64_t now = QpcNowHns();
+  {
+    std::lock_guard lock(mutex_);
+    if (paused_ || stop_requested_) return;
+    paused_ = true;
+    paused_at_hns_ = now;
+  }
+  if (audio_) audio_->Pause(now);
+  wake_.notify_all();
+}
+
+void RecordingSession::Resume() {
+  const int64_t now = QpcNowHns();
+  {
+    std::lock_guard lock(mutex_);
+    if (!paused_) return;
+    paused_ = false;
+    // The video continues from where it was paused.
+    start_ += std::chrono::nanoseconds((now - paused_at_hns_) * 100);
+  }
+  if (audio_) audio_->Resume(now);
+  wake_.notify_all();
+}
+
 void RecordingSession::Halt() {
   {
     std::lock_guard lock(mutex_);
@@ -163,12 +189,13 @@ int64_t RecordingSession::TimestampHns(int64_t frame_index) const {
   return frame_index * kHnsPerSecond / fps_;
 }
 
-void RecordingSession::Run(std::chrono::steady_clock::time_point start) {
+void RecordingSession::Run() {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
 
   using Clock = std::chrono::steady_clock;
-  const auto frame_time = [this, start](int64_t index) {
-    return start + std::chrono::nanoseconds(TimestampHns(index) * 100);
+  // Called with the lock held.
+  const auto frame_time = [this](int64_t index) {
+    return start_ + std::chrono::nanoseconds(TimestampHns(index) * 100);
   };
 
   int64_t index = 0;
@@ -176,11 +203,19 @@ void RecordingSession::Run(std::chrono::steady_clock::time_point start) {
   while (true) {
     // Frame 0 is always written, so even an immediate Stop() yields a valid
     // file (an MP4 without samples cannot be finalized).
-    if (index > 0 && wake_.wait_until(lock, frame_time(index),
-                                      [this] { return stop_requested_; })) {
-      break;
+    if (index > 0) {
+      wake_.wait_until(lock, frame_time(index), [this] { return stop_requested_ || paused_; });
+      if (stop_requested_) break;
+      if (paused_) {
+        // Resume() moves start_, so the next frame is due right away.
+        wake_.wait(lock, [this] { return stop_requested_ || !paused_; });
+        if (stop_requested_) break;
+        continue;
+      }
+      if (Clock::now() < frame_time(index)) continue;  // Spurious wake-up.
     }
     if (index == 0 && error_) break;  // Capture failed before the first frame.
+    const Clock::time_point start = start_;
     lock.unlock();
 
     // If the encoder fell behind, skip to the current slot instead of
