@@ -13,7 +13,13 @@
 #include <utility>
 #include <variant>
 
+#include "src/capture_planner.h"
+#include "src/error_from_exception.h"
+#include "src/screenshot_service.h"
 #include "src/session_factory.h"
+#include "src/wgc_frame_grabber.h"
+#include "src/wic_image_encoder.h"
+#include "src/win32_clipboard.h"
 #include "src/string_utils.h"
 #include "src/win32_monitor_provider.h"
 #include "src/win32_window_provider.h"
@@ -131,16 +137,47 @@ std::variant<CaptureTarget, RecorderError> ParseSource(const EncodableValue* val
                        "Unknown capture source type \"" + *type + "\".", std::nullopt};
 }
 
+// Decodes the `destination` argument of takeScreenshot.
+std::variant<ScreenshotDestination, RecorderError> ParseDestination(const EncodableValue* value) {
+  const auto* map = value ? std::get_if<EncodableMap>(value) : nullptr;
+  const EncodableValue* type_value = map ? Find(*map, "type") : nullptr;
+  const auto* type = type_value ? std::get_if<std::string>(type_value) : nullptr;
+  if (type && *type == "clipboard") return ClipboardDestination{};
+  if (type && *type == "file") {
+    const EncodableValue* path_value = Find(*map, "path");
+    const auto* path = path_value ? std::get_if<std::string>(path_value) : nullptr;
+    if (path && !path->empty()) return FileDestination{Utf8ToWide(*path)};
+  }
+  return RecorderError{ErrorCode::kInvalidOutputPath,
+                       "Invalid argument: destination must be a file with a path or the clipboard.",
+                       std::nullopt};
+}
+
+// The map Dart reads as Screenshot.
+EncodableValue ScreenshotMap(const ScreenshotResult& screenshot) {
+  return EncodableValue(EncodableMap{
+      {EncodableValue("path"),
+       screenshot.path ? EncodableValue(WideToUtf8(*screenshot.path)) : EncodableValue()},
+      {EncodableValue("width"), EncodableValue(static_cast<int32_t>(screenshot.width))},
+      {EncodableValue("height"), EncodableValue(static_cast<int32_t>(screenshot.height))},
+  });
+}
+
 }  // namespace
 
 // static
 void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows* registrar) {
   auto monitors = std::make_shared<const Win32MonitorProvider>();
+  // Recordings and screenshots share the D3D device and the capture items;
+  // both run on the controller's session thread.
+  auto planner = std::make_shared<CapturePlanner>(monitors);
   auto plugin = std::make_unique<DesktopScreenRecorderPlugin>(
       std::make_unique<WindowUiDispatcher>(registrar), monitors,
       std::make_shared<const Win32WindowProvider>(),
-      [factory = std::make_shared<WgcSessionFactory>(monitors)](
+      std::make_shared<ScreenshotService>(std::make_unique<WgcFrameGrabber>(planner),
+                                          std::make_unique<Win32Clipboard>(WicImageEncoder::Png())),
+      [factory = std::make_shared<WgcSessionFactory>(planner)](
           const RecordingOptions& options) { return factory->Create(options); });
   DesktopScreenRecorderPlugin* plugin_pointer = plugin.get();
 
@@ -178,10 +215,12 @@ DesktopScreenRecorderPlugin::DesktopScreenRecorderPlugin(
     std::unique_ptr<IUiDispatcher> dispatcher,
     std::shared_ptr<const IMonitorProvider> monitors,
     std::shared_ptr<const IWindowProvider> windows,
+    std::shared_ptr<IScreenshotTaker> screenshots,
     RecorderController::SessionFactory session_factory)
     : dispatcher_(std::move(dispatcher)),
       monitors_(std::move(monitors)),
       windows_(std::move(windows)),
+      screenshots_(std::move(screenshots)),
       controller_(std::make_unique<RecorderController>(
           std::move(session_factory),
           [this](RecordingState state, const RecorderError* async_error) {
@@ -205,6 +244,8 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
     HandleStartRecording(method_call.arguments(), std::move(shared_result));
   } else if (method == "stopRecording") {
     HandleStopRecording(std::move(shared_result));
+  } else if (method == "takeScreenshot") {
+    HandleTakeScreenshot(method_call.arguments(), std::move(shared_result));
   } else if (method == "getState") {
     shared_result->Success(EncodableValue(RecordingStateName(controller_->state())));
   } else {
@@ -312,6 +353,68 @@ void DesktopScreenRecorderPlugin::HandleStopRecording(Result result) {
       result->Success(ResultMap(std::get<RecordingResult>(outcome)));
     });
   });
+}
+
+void DesktopScreenRecorderPlugin::HandleTakeScreenshot(const EncodableValue* arguments,
+                                                       Result result) {
+  const auto* map = arguments ? std::get_if<EncodableMap>(arguments) : nullptr;
+  if (!map) {
+    result->Error(ErrorCodeName(ErrorCode::kInvalidOutputPath), "Missing arguments.");
+    return;
+  }
+  auto fail = [&result](const RecorderError& error) {
+    result->Error(ErrorCodeName(error.code), error.message);
+  };
+  std::variant<ScreenshotDestination, RecorderError> destination =
+      ParseDestination(Find(*map, "destination"));
+  if (const auto* error = std::get_if<RecorderError>(&destination)) return fail(*error);
+  std::variant<CaptureTarget, RecorderError> source = ParseSource(Find(*map, "source"));
+  if (const auto* error = std::get_if<RecorderError>(&source)) return fail(*error);
+
+  // Absent means PNG; an unknown name cannot be encoded.
+  const EncodableValue* format_value = Find(*map, "format");
+  const auto* format_name = format_value ? std::get_if<std::string>(format_value) : nullptr;
+  const std::optional<ImageFormat> format =
+      format_name ? ParseImageFormat(*format_name) : ImageFormat::kPng;
+  if (!format) {
+    return fail({ErrorCode::kInvalidImageFormat,
+                 "Unsupported image format \"" + *format_name + "\".", std::nullopt});
+  }
+  const EncodableValue* quality_value = Find(*map, "quality");
+  const std::optional<int64_t> quality =
+      quality_value && !quality_value->IsNull() ? AsInteger(quality_value) : 90;
+  if (!quality || *quality < 1 || *quality > 100) {
+    return fail({ErrorCode::kInvalidImageFormat,
+                 "Invalid argument: quality must be an integer from 1 to 100.", std::nullopt});
+  }
+  const EncodableValue* resolution_value = Find(*map, "resolution");
+  const auto* resolution_name =
+      resolution_value ? std::get_if<std::string>(resolution_value) : nullptr;
+  const VideoResolution resolution =
+      resolution_name ? ParseVideoResolution(*resolution_name).value_or(VideoResolution::kOriginal)
+                      : VideoResolution::kOriginal;
+
+  ScreenshotRequest request{std::move(std::get<CaptureTarget>(source)),
+                            std::move(std::get<ScreenshotDestination>(destination)), *format,
+                            static_cast<uint32_t>(*quality),
+                            AsBool(Find(*map, "showCursor"), true), resolution};
+  const std::optional<RecorderError> busy =
+      controller_->RunWhenIdle([this, request = std::move(request), result] {
+        std::variant<ScreenshotResult, RecorderError> outcome;
+        try {
+          outcome = screenshots_->Take(request);
+        } catch (...) {
+          outcome = ErrorFromCurrentException(ErrorCode::kCaptureUnavailable);
+        }
+        dispatcher_->Post([result, outcome = std::move(outcome)] {
+          if (const auto* error = std::get_if<RecorderError>(&outcome)) {
+            result->Error(ErrorCodeName(error->code), error->message, ErrorDetails(*error));
+            return;
+          }
+          result->Success(ScreenshotMap(std::get<ScreenshotResult>(outcome)));
+        });
+      });
+  if (busy) fail(*busy);
 }
 
 void DesktopScreenRecorderPlugin::SetEventSink(

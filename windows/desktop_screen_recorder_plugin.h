@@ -12,6 +12,7 @@
 #include "src/monitor_provider.h"
 #include "src/window_provider.h"
 #include "src/recorder_controller.h"
+#include "src/screenshot.h"
 #include "src/ui_dispatcher.h"
 
 namespace desktop_screen_recorder {
@@ -27,6 +28,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   DesktopScreenRecorderPlugin(std::unique_ptr<IUiDispatcher> dispatcher,
                               std::shared_ptr<const IMonitorProvider> monitors,
                               std::shared_ptr<const IWindowProvider> windows,
+                              std::shared_ptr<IScreenshotTaker> screenshots,
                               RecorderController::SessionFactory session_factory);
 
   ~DesktopScreenRecorderPlugin() override;
@@ -50,6 +52,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   void HandleGetWindows(Result result);
   void HandleStartRecording(const flutter::EncodableValue* arguments, Result result);
   void HandleStopRecording(Result result);
+  void HandleTakeScreenshot(const flutter::EncodableValue* arguments, Result result);
   void OnStateChanged(RecordingState state, const RecorderError* async_error);
   void OnRecordingFinished(const RecordingResult& result);
 
@@ -60,6 +63,8 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   std::unique_ptr<IUiDispatcher> dispatcher_;
   std::shared_ptr<const IMonitorProvider> monitors_;
   std::shared_ptr<const IWindowProvider> windows_;
+  // Used only on the controller's session thread.
+  std::shared_ptr<IScreenshotTaker> screenshots_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> event_sink_;
   // Last: destroyed first, so no controller callback outlives the members
   // above.

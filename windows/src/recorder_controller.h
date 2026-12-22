@@ -81,6 +81,12 @@ class RecorderController {
   // Fails with kNotRecording synchronously if nothing is being recorded.
   void Stop(StopCallback done);
 
+  // Runs |task| on the session thread, which uses COM in the multithreaded
+  // apartment, unless a recording is in progress: then it fails with
+  // kAlreadyRecording and |task| is dropped. A recording started later waits
+  // until |task| has finished. |task| must not throw.
+  std::optional<RecorderError> RunWhenIdle(std::function<void()> task);
+
  private:
   void SetStateLocked(RecordingState state,
                       const RecorderError* async_error = nullptr);

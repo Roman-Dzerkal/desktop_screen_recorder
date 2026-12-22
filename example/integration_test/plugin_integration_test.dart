@@ -177,6 +177,65 @@ void main() {
     expect(File(path).lengthSync(), greaterThan(0));
   });
 
+  testWidgets('takes screenshots of a monitor, a region and the app window',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
+    const signatures = {
+      ImageFormat.png: [0x89, 0x50, 0x4E, 0x47],
+      ImageFormat.jpeg: [0xFF, 0xD8, 0xFF],
+      ImageFormat.webp: [0x52, 0x49, 0x46, 0x46],
+    };
+    for (final format in ImageFormat.values) {
+      final path = '${directory.path}\\shot${format.extensions.first}';
+      final shot = await recorder.takeScreenshot(ScreenshotOptions(
+        destination: ScreenshotDestination.file(path),
+        format: format,
+        quality: 80,
+      ));
+      expect(shot.path, path);
+      expect(shot.width, primary.width);
+      expect(shot.height, primary.height);
+      expect(File(path).readAsBytesSync().take(signatures[format]!.length), signatures[format]);
+    }
+
+    final region = await recorder.takeScreenshot(ScreenshotOptions(
+      destination: ScreenshotDestination.file('${directory.path}\\region.png'),
+      source: RegionSource(monitorId: primary.id, x: 0, y: 0, width: 400, height: 300),
+    ));
+    expect([region.width, region.height], [400, 300]);
+
+    final app = (await recorder.getWindows()).firstWhere(
+      (w) => w.processName.toLowerCase() == 'desktop_screen_recorder_example.exe',
+    );
+    final window = await recorder.takeScreenshot(ScreenshotOptions(
+      destination: const ScreenshotDestination.clipboard(),
+      source: WindowSource(app.id),
+      resolution: VideoResolution.p720,
+    ));
+    expect(window.path, isNull);
+    expect(window.width, inInclusiveRange(2, 1280));
+  });
+
+  testWidgets('refuses screenshots while recording', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
+    final recorder = DesktopScreenRecorder();
+    await recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\a.mp4'));
+    await expectLater(
+      recorder
+          .takeScreenshot(const ScreenshotOptions(destination: ScreenshotDestination.clipboard())),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.alreadyRecording)),
+    );
+    await recorder.stopRecording();
+    await expectLater(
+      recorder.takeScreenshot(ScreenshotOptions(
+          destination: ScreenshotDestination.file('${directory.path}\\missing\\a.png'))),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.fileAccessDenied)),
+    );
+  });
+
   testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();

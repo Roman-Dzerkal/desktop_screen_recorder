@@ -18,9 +18,14 @@
 #include <tuple>
 #include <variant>
 
+#include "src/capture_planner.h"
 #include "src/recorder_controller.h"
+#include "src/screenshot_service.h"
 #include "src/session_factory.h"
 #include "src/wgc_capture.h"
+#include "src/wgc_frame_grabber.h"
+#include "src/wic_image_encoder.h"
+#include "src/win32_clipboard.h"
 #include "src/win32_monitor_provider.h"
 #include "test/test_utils.h"
 #include "test/test_window.h"
@@ -292,6 +297,39 @@ TEST(AcceptanceStressTest, DISABLED_WindowRecordingsLeakReport) {
               after_new.private_bytes / 1048576.0);
   std::printf("  same window 60 times: %+ld handles, %.0f MB\n", same_growth,
               after_same.private_bytes / 1048576.0);
+}
+
+// 200 screenshots of the primary monitor to PNG, JPEG and WebP files (scaled
+// to 720p every other time) must not leak handles or memory.
+TEST(AcceptanceStressTest, DISABLED_ScreenshotsDoNotLeak) {
+  winrt::init_apartment(winrt::apartment_type::multi_threaded);
+  TempFile file(L"stress_shot.img");
+  ScreenshotService service(
+      std::make_unique<WgcFrameGrabber>(
+          std::make_shared<CapturePlanner>(std::make_shared<const Win32MonitorProvider>())),
+      std::make_unique<Win32Clipboard>(WicImageEncoder::Png()));
+  const ImageFormat formats[] = {ImageFormat::kPng, ImageFormat::kJpeg, ImageFormat::kWebp};
+  auto take = [&](int i) {
+    ScreenshotRequest request{MonitorTarget{}, FileDestination{file.path()}, formats[i % 3]};
+    if (i % 2) request.resolution = VideoResolution::kP720;
+    service.Take(request);
+  };
+  for (int i = 0; i < 6; ++i) take(i);  // Warm-up: device, item, encoders.
+
+  const ProcessUsage before = CurrentUsage();
+  double first_half_mb = 0;
+  for (int i = 1; i <= 200; ++i) {
+    take(i);
+    if (i % 25 == 0) {
+      const ProcessUsage usage = CurrentUsage();
+      std::printf("  after %3d screenshots: %lu handles, %.0f MB\n", i, usage.handles,
+                  usage.private_bytes / 1048576.0);
+      if (i == 100) first_half_mb = usage.private_bytes / 1048576.0;
+    }
+  }
+  const ProcessUsage after = CurrentUsage();
+  EXPECT_LE(after.handles, before.handles + 50);
+  EXPECT_LT(after.private_bytes / 1048576.0 - first_half_mb, 100.0);
 }
 
 }  // namespace test

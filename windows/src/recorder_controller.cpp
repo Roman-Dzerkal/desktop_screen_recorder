@@ -5,8 +5,9 @@
 
 #include <winrt/base.h>
 
-#include <exception>
 #include <utility>
+
+#include "error_from_exception.h"
 
 namespace desktop_screen_recorder {
 
@@ -28,21 +29,6 @@ std::optional<RecorderError> Validate(const RecordingOptions& options) {
                          std::nullopt};
   }
   return std::nullopt;
-}
-
-// Converts any exception thrown by session code into a RecorderError.
-RecorderError CurrentError(ErrorCode fallback) {
-  try {
-    throw;
-  } catch (const RecorderErrorException& e) {
-    return e.error();
-  } catch (const winrt::hresult_error& e) {
-    return {fallback, winrt::to_string(e.message()), e.code()};
-  } catch (const std::exception& e) {
-    return {fallback, e.what(), std::nullopt};
-  } catch (...) {
-    return {fallback, "Unknown native error.", std::nullopt};
-  }
 }
 
 }  // namespace
@@ -121,7 +107,7 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
       session_ = std::move(session);
       output_path_ = options.output_path;
     } catch (...) {
-      error = CurrentError(ErrorCode::kCaptureUnavailable);
+      error = ErrorFromCurrentException(ErrorCode::kCaptureUnavailable);
     }
 
     {
@@ -148,6 +134,17 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
   });
 }
 
+std::optional<RecorderError> RecorderController::RunWhenIdle(std::function<void()> task) {
+  std::lock_guard lock(mutex_);
+  if (state_ != RecordingState::kIdle && state_ != RecordingState::kError) {
+    return RecorderError{ErrorCode::kAlreadyRecording,
+                         "Not available while a recording is in progress.", std::nullopt};
+  }
+  // Under the lock: a Start() that follows queues its session behind |task|.
+  executor_.Post(std::move(task));
+  return std::nullopt;
+}
+
 void RecorderController::Stop(StopCallback done) {
   {
     std::lock_guard lock(mutex_);
@@ -172,7 +169,7 @@ std::variant<RecordingResult, RecorderError> RecorderController::FinishSession(
     outcome = RecordingResult{output_path_, summary.width, summary.height,
                               summary.duration_hns, reason};
   } catch (...) {
-    outcome = CurrentError(ErrorCode::kFinalizationFailed);
+    outcome = ErrorFromCurrentException(ErrorCode::kFinalizationFailed);
   }
   session_.reset();
 

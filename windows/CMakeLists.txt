@@ -22,13 +22,21 @@ list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.h"
   "src/bitrate_policy.cpp"
   "src/bitrate_policy.h"
+  "src/bgra_image.h"
   "src/capture_access.cpp"
   "src/capture_access.h"
+  "src/capture_planner.cpp"
+  "src/capture_planner.h"
   "src/capture_source.h"
   "src/capture_target.h"
+  "src/clipboard.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
+  "src/error_from_exception.h"
+  "src/frame_grabber.h"
   "src/frame_processor.h"
+  "src/image_encoder.cpp"
+  "src/image_encoder.h"
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"
   "src/mf_video_encoder.cpp"
@@ -43,6 +51,9 @@ list(APPEND PLUGIN_SOURCES
   "src/recording_session_interface.h"
   "src/resolution_policy.cpp"
   "src/resolution_policy.h"
+  "src/screenshot.h"
+  "src/screenshot_service.cpp"
+  "src/screenshot_service.h"
   "src/serial_executor.cpp"
   "src/serial_executor.h"
   "src/session_factory.cpp"
@@ -54,6 +65,14 @@ list(APPEND PLUGIN_SOURCES
   "src/video_processor_scaler.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
+  "src/wgc_frame_grabber.cpp"
+  "src/wgc_frame_grabber.h"
+  "src/webp_image_encoder.cpp"
+  "src/webp_image_encoder.h"
+  "src/wic_image_encoder.cpp"
+  "src/wic_image_encoder.h"
+  "src/win32_clipboard.cpp"
+  "src/win32_clipboard.h"
   "src/win32_monitor_provider.cpp"
   "src/win32_monitor_provider.h"
   "src/win32_window_provider.cpp"
@@ -65,7 +84,32 @@ list(APPEND PLUGIN_SOURCES
 
 # System libraries used by the native recorder (Direct3D 11, WinRT,
 # Media Foundation).
-set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid dwmapi)
+set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid dwmapi windowscodecs)
+
+# libwebp encodes WebP screenshots (Windows has no WebP encoder). Its sources
+# are compiled into a static library here instead of add_subdirectory(), so
+# its install rules do not copy headers and libraries into the app bundle.
+# The decoder (src/dec) is only linked into the tests.
+include(FetchContent)
+FetchContent_Declare(
+  libwebp
+  URL https://github.com/webmproject/libwebp/archive/refs/tags/v1.5.0.zip
+  # No CMakeLists.txt there: download only.
+  SOURCE_SUBDIR do-not-add-subdirectory
+)
+FetchContent_MakeAvailable(libwebp)
+enable_language(C)
+file(GLOB DSR_WEBP_SOURCES
+  "${libwebp_SOURCE_DIR}/sharpyuv/*.c"
+  "${libwebp_SOURCE_DIR}/src/dec/*.c"
+  "${libwebp_SOURCE_DIR}/src/dsp/*.c"
+  "${libwebp_SOURCE_DIR}/src/enc/*.c"
+  "${libwebp_SOURCE_DIR}/src/utils/*.c"
+)
+add_library(desktop_screen_recorder_webp STATIC ${DSR_WEBP_SOURCES})
+target_include_directories(desktop_screen_recorder_webp
+  PRIVATE "${libwebp_SOURCE_DIR}"
+  PUBLIC "${libwebp_SOURCE_DIR}/src")
 
 # C++/WinRT needs C++20: in C++17 mode it falls back to <experimental/coroutine>,
 # which recent MSVC versions reject.
@@ -74,6 +118,7 @@ function(apply_plugin_settings TARGET)
   # Keep windows.h from defining min/max macros that break std::min/std::max.
   target_compile_definitions(${TARGET} PRIVATE NOMINMAX)
   target_link_libraries(${TARGET} PRIVATE ${PLUGIN_SYSTEM_LIBRARIES})
+  target_link_libraries(${TARGET} PRIVATE desktop_screen_recorder_webp)
 endfunction()
 
 # Define the plugin library target. Its name must not be changed (see comment
@@ -139,15 +184,21 @@ FetchContent_MakeAvailable(googletest)
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
   test/bitrate_policy_test.cpp
+  test/clipboard_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
   test/fake_monitor_provider.h
+  test/fake_screenshot.h
   test/fake_recording_session.h
   test/fake_window_provider.h
+  test/frame_grabber_test.cpp
+  test/image_encoder_test.cpp
+  test/image_test_utils.h
   test/mf_video_encoder_test.cpp
   test/monitor_provider_test.cpp
   test/recorder_controller_test.cpp
   test/recording_session_test.cpp
   test/resolution_policy_test.cpp
+  test/screenshot_service_test.cpp
   test/session_factory_test.cpp
   test/test_utils.h
   test/test_window.h
