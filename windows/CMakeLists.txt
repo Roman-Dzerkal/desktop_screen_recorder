@@ -24,6 +24,8 @@ list(APPEND PLUGIN_SOURCES
   "src/bitrate_policy.h"
   "src/capture_access.cpp"
   "src/capture_access.h"
+  "src/capture_planner.cpp"
+  "src/capture_planner.h"
   "src/capture_source.h"
   "src/capture_target.h"
   "src/d3d11_device.cpp"
