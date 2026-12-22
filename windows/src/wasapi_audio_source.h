@@ -1,5 +1,5 @@
-#ifndef DESKTOP_SCREEN_RECORDER_WASAPI_LOOPBACK_SOURCE_H_
-#define DESKTOP_SCREEN_RECORDER_WASAPI_LOOPBACK_SOURCE_H_
+#ifndef DESKTOP_SCREEN_RECORDER_WASAPI_AUDIO_SOURCE_H_
+#define DESKTOP_SCREEN_RECORDER_WASAPI_AUDIO_SOURCE_H_
 
 #include <atomic>
 #include <thread>
@@ -14,13 +14,13 @@ namespace desktop_screen_recorder {
 // played. When the device goes away (headphones unplugged), it reopens the
 // new default device and sends heartbeats in between. A change of the
 // default device alone keeps capturing the old one.
-class WasapiLoopbackSource final : public IAudioSource {
+class WasapiAudioSource final : public IAudioSource {
  public:
-  WasapiLoopbackSource() = default;
-  ~WasapiLoopbackSource() override;
+  WasapiAudioSource() = default;
+  ~WasapiAudioSource() override;
 
-  WasapiLoopbackSource(const WasapiLoopbackSource&) = delete;
-  WasapiLoopbackSource& operator=(const WasapiLoopbackSource&) = delete;
+  WasapiAudioSource(const WasapiAudioSource&) = delete;
+  WasapiAudioSource& operator=(const WasapiAudioSource&) = delete;
 
   AudioFormat format() const override { return {48000, 2}; }
 
@@ -36,4 +36,4 @@ class WasapiLoopbackSource final : public IAudioSource {
 
 }  // namespace desktop_screen_recorder
 
-#endif  // DESKTOP_SCREEN_RECORDER_WASAPI_LOOPBACK_SOURCE_H_
+#endif  // DESKTOP_SCREEN_RECORDER_WASAPI_AUDIO_SOURCE_H_

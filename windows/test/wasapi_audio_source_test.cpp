@@ -7,7 +7,7 @@
 #include <thread>
 
 #include "src/media_clock.h"
-#include "src/wasapi_loopback_source.h"
+#include "src/wasapi_audio_source.h"
 #include "test/audio_test_utils.h"
 
 namespace desktop_screen_recorder {
@@ -15,7 +15,7 @@ namespace test {
 
 namespace {
 
-class WasapiLoopbackSourceTest : public ::testing::Test {
+class WasapiSystemOutputTest : public ::testing::Test {
  protected:
   void SetUp() override { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
 
@@ -46,7 +46,7 @@ class WasapiLoopbackSourceTest : public ::testing::Test {
     }
   }
 
-  WasapiLoopbackSource source_;
+  WasapiAudioSource source_;
   std::mutex mutex_;
   int64_t frames_ = 0;
   int heartbeats_ = 0;
@@ -57,7 +57,7 @@ class WasapiLoopbackSourceTest : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(WasapiLoopbackSourceTest, DeliversPacketsOrHeartbeatsWithCurrentTimestamps) {
+TEST_F(WasapiSystemOutputTest, DeliversPacketsOrHeartbeatsWithCurrentTimestamps) {
   if (!StartOrSkip()) GTEST_SKIP() << "No audio output device.";
   Sleep(500);
   source_.Stop();
@@ -71,7 +71,7 @@ TEST_F(WasapiLoopbackSourceTest, DeliversPacketsOrHeartbeatsWithCurrentTimestamp
   EXPECT_EQ(errors_, 0);
 }
 
-TEST_F(WasapiLoopbackSourceTest, CapturesWhatIsPlayed) {
+TEST_F(WasapiSystemOutputTest, CapturesWhatIsPlayed) {
   if (!StartOrSkip()) GTEST_SKIP() << "No audio output device.";
   ASSERT_TRUE(PlayTone(300));
   source_.Stop();
@@ -80,7 +80,7 @@ TEST_F(WasapiLoopbackSourceTest, CapturesWhatIsPlayed) {
   EXPECT_GT(peak_, 0.05f) << "Is the output device muted?";
 }
 
-TEST_F(WasapiLoopbackSourceTest, StopIsIdempotentAndRestartable) {
+TEST_F(WasapiSystemOutputTest, StopIsIdempotentAndRestartable) {
   if (!StartOrSkip()) GTEST_SKIP() << "No audio output device.";
   source_.Stop();
   source_.Stop();

@@ -1,4 +1,4 @@
-#include "wasapi_loopback_source.h"
+#include "wasapi_audio_source.h"
 
 #include <windows.h>
 #include <unknwn.h>
@@ -69,9 +69,9 @@ std::string Describe(const char* what, HRESULT hr) {
 
 }  // namespace
 
-WasapiLoopbackSource::~WasapiLoopbackSource() { Stop(); }
+WasapiAudioSource::~WasapiAudioSource() { Stop(); }
 
-void WasapiLoopbackSource::Start(PacketHandler on_packet, ErrorHandler on_error) {
+void WasapiAudioSource::Start(PacketHandler on_packet, ErrorHandler on_error) {
   Stop();
   stop_ = false;
   auto opened = std::make_shared<std::promise<HRESULT>>();
@@ -141,7 +141,7 @@ void WasapiLoopbackSource::Start(PacketHandler on_packet, ErrorHandler on_error)
   }
 }
 
-void WasapiLoopbackSource::Stop() {
+void WasapiAudioSource::Stop() {
   stop_ = true;
   if (thread_.joinable()) thread_.join();
 }

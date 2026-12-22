@@ -70,8 +70,8 @@ list(APPEND PLUGIN_SOURCES
   "src/video_encoder.h"
   "src/video_processor_scaler.cpp"
   "src/video_processor_scaler.h"
-  "src/wasapi_loopback_source.cpp"
-  "src/wasapi_loopback_source.h"
+  "src/wasapi_audio_source.cpp"
+  "src/wasapi_audio_source.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
   "src/wgc_frame_grabber.cpp"
@@ -216,7 +216,7 @@ add_executable(${TEST_RUNNER}
   test/test_utils.h
   test/test_window.h
   test/video_processor_scaler_test.cpp
-  test/wasapi_loopback_source_test.cpp
+  test/wasapi_audio_source_test.cpp
   test/wgc_capture_test.cpp
   test/window_capture_test.cpp
   ${PLUGIN_SOURCES}

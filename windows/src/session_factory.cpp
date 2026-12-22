@@ -3,7 +3,7 @@
 #include "audio_recorder.h"
 #include "mf_video_encoder.h"
 #include "recording_session.h"
-#include "wasapi_loopback_source.h"
+#include "wasapi_audio_source.h"
 
 namespace desktop_screen_recorder {
 
@@ -13,7 +13,7 @@ std::unique_ptr<IAudioSource> CreateAudioSource(const AudioCaptureOptions& optio
   if (!options.system_audio) {
     throw RecorderErrorException(ErrorCode::kAudioUnavailable, "No audio source was selected.");
   }
-  return std::make_unique<WasapiLoopbackSource>();
+  return std::make_unique<WasapiAudioSource>();
 }
 
 }  // namespace
