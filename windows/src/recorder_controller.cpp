@@ -198,7 +198,7 @@ std::variant<RecordingResult, RecorderError> RecorderController::FinishSession(
   try {
     const RecordingSummary summary = session_->Stop();
     outcome = RecordingResult{output_path_, summary.width, summary.height,
-                              summary.duration_hns, reason, audio_path_};
+                              summary.duration_hns, reason, audio_path_, summary.encoder};
   } catch (...) {
     outcome = ErrorFromCurrentException(ErrorCode::kFinalizationFailed);
   }

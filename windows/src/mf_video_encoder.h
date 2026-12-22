@@ -10,8 +10,7 @@
 
 #include <winrt/base.h>
 
-#include "audio_sink.h"
-#include "video_encoder.h"
+#include "media_encoder.h"
 
 namespace desktop_screen_recorder {
 
@@ -24,7 +23,7 @@ namespace desktop_screen_recorder {
 //
 // With VideoEncoderConfig::audio it also writes an AAC track (IAudioSink),
 // which may be fed from another thread than the video.
-class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
+class MfVideoEncoder final : public IMediaEncoder {
  public:
   // Throws RecorderErrorException(kEncoderUnavailable) if Media Foundation
   // cannot be started.
@@ -40,6 +39,7 @@ class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
   void WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
                   int64_t duration_hns) override;
   void Finalize() override;
+  EncoderInfo info() const override { return info_; }
   void WriteAudio(const float* samples, uint32_t frames, int64_t timestamp_hns) override;
 
   // Whether the Sink Writer picked a hardware H.264 encoder. Valid after a
@@ -50,7 +50,7 @@ class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
  private:
   HRESULT CreateWriter(const std::wstring& path, bool hardware);
   // Inspects the encoder MFT that |writer_| uses.
-  bool UsesHardwareEncoder() const;
+  EncoderInfo InspectEncoder() const;
   HRESULT EnsureDeviceManager();
   void EnsureStagingTexture();
 
@@ -69,6 +69,7 @@ class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
   uint32_t bitrate_ = 0;
   bool allow_hardware_;
   bool is_hardware_ = false;
+  EncoderInfo info_;
 };
 
 }  // namespace desktop_screen_recorder

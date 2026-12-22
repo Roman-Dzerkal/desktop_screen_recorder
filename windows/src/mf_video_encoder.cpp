@@ -85,27 +85,35 @@ VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
         FileOpenErrorCode(hr, ErrorCode::kEncoderUnavailable), DescribeHresult("Failed to create the H.264/MP4 writer", hr),
         hr);
   }
-  is_hardware_ = allow_hardware_ && UsesHardwareEncoder();
+  info_ = InspectEncoder();
+  is_hardware_ = allow_hardware_ && info_.hardware;
   return {width_, height_};
 }
 
-bool MfVideoEncoder::UsesHardwareEncoder() const {
+EncoderInfo MfVideoEncoder::InspectEncoder() const {
+  EncoderInfo info;
   auto writer = writer_.try_as<IMFSinkWriterEx>();
-  if (!writer) return false;
+  if (!writer) return info;
   // The stream's transforms are the color converter (if any) and the encoder.
   for (DWORD index = 0;; ++index) {
     GUID category = GUID_NULL;
     winrt::com_ptr<IMFTransform> transform;
     if (FAILED(writer->GetTransformForStream(stream_index_, index, &category,
                                              transform.put()))) {
-      return false;
+      return info;
     }
     if (category != MFT_CATEGORY_VIDEO_ENCODER) continue;
     winrt::com_ptr<IMFAttributes> attributes;
+    if (FAILED(transform->GetAttributes(attributes.put()))) return info;
     UINT32 length = 0;
     // Only hardware MFTs carry a hardware URL.
-    return SUCCEEDED(transform->GetAttributes(attributes.put())) &&
-           SUCCEEDED(attributes->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
+    info.hardware =
+        SUCCEEDED(attributes->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
+    wchar_t name[256] = {};
+    if (SUCCEEDED(attributes->GetString(MFT_FRIENDLY_NAME_Attribute, name, 256, nullptr))) {
+      info.name = name;
+    }
+    return info;
   }
 }
 

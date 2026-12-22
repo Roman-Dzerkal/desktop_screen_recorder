@@ -167,6 +167,27 @@ TEST_F(PluginTest, StartGetStateStop) {
   EXPECT_EQ(std::get<std::string>(Call("getState").value), "idle");
 }
 
+TEST_F(PluginTest, ResultTellsWhichEncoderWasUsed) {
+  control_->summary.encoder = {true, L"NVIDIA H.264 Encoder MFT"};
+  EXPECT_TRUE(Call("startRecording", StartArgs("C:\\v\\a.mp4", 30)).success);
+  const Reply stop = Call("stopRecording");
+  ASSERT_TRUE(stop.success) << stop.error_code;
+  const auto& encoder =
+      std::get<EncodableMap>(std::get<EncodableMap>(stop.value).at(EncodableValue("encoder")));
+  EXPECT_TRUE(std::get<bool>(encoder.at(EncodableValue("hardware"))));
+  EXPECT_EQ(std::get<std::string>(encoder.at(EncodableValue("name"))), "NVIDIA H.264 Encoder MFT");
+
+  // An encoder without a name sends null.
+  control_->summary.encoder = {false, L""};
+  EXPECT_TRUE(Call("startRecording", StartArgs("C:\\v\\a.mp4", 30)).success);
+  const Reply second = Call("stopRecording");
+  ASSERT_TRUE(second.success) << second.error_code;
+  const auto& software =
+      std::get<EncodableMap>(std::get<EncodableMap>(second.value).at(EncodableValue("encoder")));
+  EXPECT_FALSE(std::get<bool>(software.at(EncodableValue("hardware"))));
+  EXPECT_TRUE(software.at(EncodableValue("name")).IsNull());
+}
+
 TEST_F(PluginTest, PauseAndResumeRecording) {
   EXPECT_EQ(Call("pauseRecording").error_code, "notRecording");
   EXPECT_EQ(Call("resumeRecording").error_code, "notPaused");

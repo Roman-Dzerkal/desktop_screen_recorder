@@ -27,6 +27,12 @@ struct VideoSize {
   uint32_t height;
 };
 
+// The H.264 encoder a recording really used.
+struct EncoderInfo {
+  bool hardware = false;
+  std::wstring name;  // Friendly name of the encoder MFT; may be empty.
+};
+
 // Encodes frames (BGRA or NV12, see VideoEncoderConfig::format) into a video
 // file.
 class IVideoEncoder {
@@ -47,6 +53,9 @@ class IVideoEncoder {
   // Completes the file. No frames can be written afterwards.
   // Throws RecorderErrorException(kFinalizationFailed).
   virtual void Finalize() = 0;
+
+  // The encoder in use. Valid after a successful Open().
+  virtual EncoderInfo info() const = 0;
 };
 
 }  // namespace desktop_screen_recorder

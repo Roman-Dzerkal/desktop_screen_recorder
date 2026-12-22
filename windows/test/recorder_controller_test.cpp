@@ -99,6 +99,15 @@ TEST_F(RecorderControllerTest, StartThenStopReturnsResultAndGoesThroughStates) {
   EXPECT_EQ(control_->stopped, 1);
 }
 
+TEST_F(RecorderControllerTest, ResultTellsWhichEncoderWasUsed) {
+  control_->summary.encoder = {true, L"NVIDIA H.264 Encoder MFT"};
+  ASSERT_FALSE(Start().has_value());
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
+  EXPECT_TRUE(std::get<RecordingResult>(outcome).encoder.hardware);
+  EXPECT_EQ(std::get<RecordingResult>(outcome).encoder.name, L"NVIDIA H.264 Encoder MFT");
+}
+
 TEST_F(RecorderControllerTest, ResultHasTheSeparateAudioPath) {
   RecordingOptions options{L"C:\\v\\a.mp4", 30};
   options.audio = AudioCaptureOptions{true, std::nullopt, L"C:\\v\\a.wav"};

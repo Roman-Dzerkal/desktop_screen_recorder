@@ -27,6 +27,7 @@ export 'src/models/recording_result.dart';
 export 'src/models/screenshot.dart';
 export 'src/models/screenshot_destination.dart';
 export 'src/models/screenshot_options.dart';
+export 'src/models/video_encoder_info.dart';
 
 /// Records the screen into an MP4 (H.264) file.
 ///

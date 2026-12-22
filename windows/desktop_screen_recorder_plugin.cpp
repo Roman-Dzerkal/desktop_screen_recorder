@@ -108,6 +108,13 @@ EncodableValue ResultMap(const RecordingResult& recording) {
       {EncodableValue("audioPath"), recording.audio_path
                                          ? EncodableValue(WideToUtf8(*recording.audio_path))
                                          : EncodableValue()},
+      {EncodableValue("encoder"),
+       EncodableValue(EncodableMap{
+           {EncodableValue("hardware"), EncodableValue(recording.encoder.hardware)},
+           {EncodableValue("name"), recording.encoder.name.empty()
+                                        ? EncodableValue()
+                                        : EncodableValue(WideToUtf8(recording.encoder.name))},
+       })},
   });
 }
 

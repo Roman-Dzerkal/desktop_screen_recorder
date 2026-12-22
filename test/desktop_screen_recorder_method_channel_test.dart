@@ -417,4 +417,27 @@ void main() {
         });
     expect((await platform.stopRecording()).audioPath, 'a.wav');
   });
+
+  test('stopRecording parses the encoder', () async {
+    mockHandler((_) async => {
+          'path': 'a.mp4',
+          'durationMicros': 1000000,
+          'width': 2,
+          'height': 2,
+          'encoder': {'hardware': true, 'name': 'NVIDIA H.264 Encoder MFT'},
+        });
+    expect((await platform.stopRecording()).encoder,
+        const VideoEncoderInfo(isHardware: true, name: 'NVIDIA H.264 Encoder MFT'));
+  });
+
+  test('a result without an encoder has none', () async {
+    mockHandler((_) async => {'path': 'a.mp4', 'durationMicros': 1, 'width': 2, 'height': 2});
+    expect((await platform.stopRecording()).encoder, isNull);
+  });
+
+  test('an encoder without a name is software or hardware only', () {
+    expect(VideoEncoderInfo.fromMap(const {'hardware': false}),
+        const VideoEncoderInfo(isHardware: false));
+    expect(const VideoEncoderInfo(isHardware: false).toString(), 'VideoEncoderInfo(software)');
+  });
 }
