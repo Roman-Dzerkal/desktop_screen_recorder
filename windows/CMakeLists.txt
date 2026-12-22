@@ -20,6 +20,10 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/audio_sink.h"
+  "src/audio_source.h"
+  "src/audio_timeline.cpp"
+  "src/audio_timeline.h"
   "src/bitrate_policy.cpp"
   "src/bitrate_policy.h"
   "src/bgra_image.h"
@@ -39,6 +43,7 @@ list(APPEND PLUGIN_SOURCES
   "src/image_encoder.h"
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"
+  "src/media_clock.h"
   "src/mf_video_encoder.cpp"
   "src/mf_video_encoder.h"
   "src/monitor_provider.cpp"
@@ -183,6 +188,7 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
+  test/audio_timeline_test.cpp
   test/bitrate_policy_test.cpp
   test/clipboard_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
