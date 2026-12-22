@@ -48,7 +48,23 @@ jobs:
           channel: stable
       - run: flutter build windows --debug
         working-directory: example
+      # Failures are also reported as annotations, readable without the log.
       - shell: bash
-        run: >
-          example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe
-          --gtest_filter=Audio*Test.*:BitratePolicyTest.*:FallbackVideoEncoderTest.*:ImageEncoderTest.*:PluginTest.*:RecorderControllerTest.*:ResolutionPolicyTest.*:ResolveMonitorTest.*:ScreenshotServiceTest.*:WavFileWriterTest.*-AudioSyncTest.*
+        run: |
+          suites=(
+            AudioFileWriterFactoryTest AudioMixerSingleInputTest AudioMixerTest
+            AudioRecorderTest AudioSinkFanoutTest AudioTimelineTest
+            BitratePolicyTest FallbackVideoEncoderTest ImageEncoderTest PluginTest
+            RecorderControllerTest ResolutionPolicyTest ResolveMonitorTest
+            ScreenshotServiceTest WavFileWriterTest
+          )
+          filter=$(printf '%s.*:' "${suites[@]}")
+          test_exe=example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe
+          status=0
+          "$test_exe" --gtest_filter="$filter" > tests.log 2>&1 || status=$?
+          cat tests.log
+          if [ "$status" -ne 0 ]; then
+            { grep -A6 'Failure' tests.log || true; grep 'FAILED' tests.log || true; tail -3 tests.log; } |
+              head -60 | tr -d '\r' | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error::/'
+          fi
+          exit "$status"
