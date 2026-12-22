@@ -2,7 +2,7 @@ name: desktop_screen_recorder
 description: >-
   Native screen recording for Flutter desktop apps. Records the screen to
   MP4 (H.264) on Windows without FFmpeg. macOS and Linux are planned.
-version: 0.2.1+1
+version: 0.3.0
 homepage: https://github.com/Roman-Dzerkal/desktop_screen_recorder
 repository: https://github.com/Roman-Dzerkal/desktop_screen_recorder
 issue_tracker: https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues
