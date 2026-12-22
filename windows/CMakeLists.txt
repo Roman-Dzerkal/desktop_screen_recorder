@@ -20,6 +20,8 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/audio_mixer.cpp"
+  "src/audio_mixer.h"
   "src/audio_recorder.cpp"
   "src/audio_recorder.h"
   "src/audio_sink.h"
@@ -192,6 +194,7 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
+  test/audio_mixer_test.cpp
   test/audio_sync_test.cpp
   test/audio_test_utils.h
   test/audio_timeline_test.cpp
