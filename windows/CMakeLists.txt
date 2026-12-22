@@ -30,6 +30,7 @@ list(APPEND PLUGIN_SOURCES
   "src/capture_target.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
+  "src/error_from_exception.h"
   "src/frame_processor.h"
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"

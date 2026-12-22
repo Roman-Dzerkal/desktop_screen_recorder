@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <future>
 #include <mutex>
 #include <optional>
@@ -212,6 +213,44 @@ TEST_F(RecorderControllerTest, CloseAfterStopIsIgnored) {
   EXPECT_EQ(controller_->state(), RecordingState::kIdle);
   EXPECT_EQ(control_->stopped, 1);
   EXPECT_EQ(finished().size(), 1u);
+}
+
+TEST_F(RecorderControllerTest, RunWhenIdleRunsTheTaskOnTheSessionThread) {
+  std::promise<std::thread::id> ran;
+  EXPECT_FALSE(controller_->RunWhenIdle([&ran] { ran.set_value(std::this_thread::get_id()); }));
+  EXPECT_NE(ran.get_future().get(), std::this_thread::get_id());
+}
+
+TEST_F(RecorderControllerTest, RunWhenIdleFailsWhileRecording) {
+  ASSERT_FALSE(Start().has_value());
+  bool ran = false;
+  EXPECT_EQ(CodeOf(controller_->RunWhenIdle([&ran] { ran = true; })),
+            ErrorCode::kAlreadyRecording);
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(Stop()));
+  EXPECT_FALSE(ran);
+  // Idle again.
+  std::promise<void> done;
+  EXPECT_FALSE(controller_->RunWhenIdle([&done] { done.set_value(); }));
+  done.get_future().get();
+}
+
+TEST_F(RecorderControllerTest, RecordingStartedAfterATaskWaitsForIt) {
+  std::promise<void> release;
+  auto released = release.get_future().share();
+  std::atomic<bool> task_done{false};
+  ASSERT_FALSE(controller_->RunWhenIdle([released, &task_done] {
+    released.wait();
+    task_done = true;
+  }));
+  std::promise<std::optional<RecorderError>> started;
+  controller_->Start({L"C:\\v\\a.mp4", 30}, [&started](std::optional<RecorderError> error) {
+    started.set_value(std::move(error));
+  });
+  EXPECT_EQ(control_->created.load(), 0);  // Queued behind the task.
+  release.set_value();
+  EXPECT_FALSE(started.get_future().get().has_value());
+  EXPECT_TRUE(task_done);
+  EXPECT_EQ(control_->created.load(), 1);
 }
 
 }  // namespace test
