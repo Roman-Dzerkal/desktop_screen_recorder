@@ -1,16 +1,17 @@
 #ifndef DESKTOP_SCREEN_RECORDER_AUDIO_DEVICE_PROVIDER_H_
 #define DESKTOP_SCREEN_RECORDER_AUDIO_DEVICE_PROVIDER_H_
 
-#include <string>
 #include <vector>
+
+#include "platform_types.h"
 
 namespace desktop_screen_recorder {
 
 // An audio capture device (microphone). Mirrors AudioDevice in
 // lib/src/models/audio_device.dart.
 struct AudioDeviceInfo {
-  std::wstring id;    // Endpoint id, passed back as MicrophoneSource.deviceId.
-  std::wstring name;  // Friendly name, e.g. "Microphone (USB Audio)".
+  PlatformString id;    // Endpoint id, passed back as MicrophoneSource.deviceId.
+  PlatformString name;  // Friendly name, e.g. "Microphone (USB Audio)".
   bool is_default;
 };
 

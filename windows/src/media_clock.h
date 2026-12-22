@@ -5,9 +5,9 @@
 
 #include <cstdint>
 
-namespace desktop_screen_recorder {
+#include "media_time.h"
 
-constexpr int64_t kHnsPerSecond = 10'000'000;
+namespace desktop_screen_recorder {
 
 // The current QueryPerformanceCounter time in 100 ns units: the clock of
 // WASAPI packet timestamps and of std::chrono::steady_clock, so audio and
@@ -24,6 +24,9 @@ inline int64_t QpcNowHns() {
   return counter.QuadPart / frequency * kHnsPerSecond +
          counter.QuadPart % frequency * kHnsPerSecond / frequency;
 }
+
+// The name shared code uses for this clock.
+inline int64_t MonotonicNowHns() { return QpcNowHns(); }
 
 }  // namespace desktop_screen_recorder
 

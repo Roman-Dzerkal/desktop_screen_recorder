@@ -4,13 +4,13 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <string>
 
 #include "bitrate_policy.h"
 #include "capture_target.h"
+#include "encoder_info.h"
+#include "platform_types.h"
 #include "resolution_policy.h"
 #include "recorder_error.h"
-#include "video_encoder.h"
 
 namespace desktop_screen_recorder {
 
@@ -18,7 +18,7 @@ namespace desktop_screen_recorder {
 // lib/src/models/audio_options.dart.
 // Mirrors MicrophoneSource in lib/src/models/audio_options.dart.
 struct MicrophoneOptions {
-  std::wstring device_id;  // Empty: the default microphone.
+  PlatformString device_id;  // Empty: the default microphone.
 };
 
 struct AudioCaptureOptions {
@@ -26,11 +26,11 @@ struct AudioCaptureOptions {
   std::optional<MicrophoneOptions> microphone;  // Mixed with the system audio.
   // Also write the mixed track to this .m4a (AAC) or .wav (PCM) file; empty:
   // no separate file.
-  std::wstring separate_audio_path;
+  PlatformString separate_audio_path;
 };
 
 struct RecordingOptions {
-  std::wstring output_path;
+  PlatformString output_path;
   uint32_t fps;
   // Used by the session factory to set up the capture source; the session
   // itself ignores them.

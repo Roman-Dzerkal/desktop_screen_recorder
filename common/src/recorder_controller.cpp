@@ -1,13 +1,10 @@
 #include "recorder_controller.h"
 
-#include <windows.h>
-#include <unknwn.h>
-
-#include <winrt/base.h>
-
+#include <string>
 #include <utility>
 
 #include "error_from_exception.h"
+#include "executor_thread.h"
 
 namespace desktop_screen_recorder {
 
@@ -58,9 +55,7 @@ RecorderController::RecorderController(SessionFactory factory, StateListener lis
     : factory_(std::move(factory)),
       listener_(std::move(listener)),
       on_finished_(std::move(on_finished)),
-      // Sessions use WinRT/COM objects from this thread.
-      executor_([] { winrt::init_apartment(winrt::apartment_type::multi_threaded); },
-                [] { winrt::uninit_apartment(); }) {}
+      executor_(InitializeExecutorThread, UninitializeExecutorThread) {}
 
 RecorderController::~RecorderController() {
   executor_.Post([this] { DiscardSession(); });

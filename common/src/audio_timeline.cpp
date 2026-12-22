@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "media_clock.h"
+#include "media_time.h"
 
 namespace desktop_screen_recorder {
 

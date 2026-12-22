@@ -8,6 +8,8 @@
 #include <string>
 
 #include "audio_sink.h"
+#include "encoder_info.h"
+#include "geometry.h"
 #include "pixel_format.h"
 
 namespace desktop_screen_recorder {
@@ -20,17 +22,6 @@ struct VideoEncoderConfig {
   uint32_t bitrate;  // Target bits per second; must be positive.
   std::optional<AudioStreamConfig> audio;  // No audio track if empty.
   PixelFormat format = PixelFormat::kBgra;  // Of the frames WriteFrame gets.
-};
-
-struct VideoSize {
-  uint32_t width;
-  uint32_t height;
-};
-
-// The H.264 encoder a recording really used.
-struct EncoderInfo {
-  bool hardware = false;
-  std::wstring name;  // Friendly name of the encoder MFT; may be empty.
 };
 
 // Encodes frames (BGRA or NV12, see VideoEncoderConfig::format) into a video

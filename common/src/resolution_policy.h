@@ -5,8 +5,7 @@
 #include <optional>
 #include <string_view>
 
-#include "frame_processor.h"
-#include "video_encoder.h"
+#include "geometry.h"
 
 namespace desktop_screen_recorder {
 

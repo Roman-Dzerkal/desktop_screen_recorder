@@ -16,46 +16,33 @@ cmake_policy(VERSION 3.14...3.25)
 # not be changed
 set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 
+# Platform-independent code shared with Linux: ${DSR_COMMON_SOURCES}.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../common/common.cmake")
+
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
+  ${DSR_COMMON_SOURCES}
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
-  "src/audio_device_provider.h"
-  "src/audio_file_writer.h"
   "src/audio_file_writer_factory.cpp"
   "src/audio_file_writer_factory.h"
-  "src/audio_mixer.cpp"
-  "src/audio_mixer.h"
-  "src/audio_recorder.cpp"
-  "src/audio_recorder.h"
-  "src/audio_sink.h"
-  "src/audio_sink_fanout.h"
-  "src/audio_source.h"
-  "src/audio_timeline.cpp"
-  "src/audio_timeline.h"
-  "src/bitrate_policy.cpp"
-  "src/bitrate_policy.h"
-  "src/bgra_image.h"
   "src/capture_access.cpp"
   "src/capture_access.h"
   "src/capture_planner.cpp"
   "src/capture_planner.h"
   "src/capture_source.h"
-  "src/capture_target.h"
-  "src/clipboard.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
   "src/error_from_exception.h"
+  "src/executor_thread.h"
   "src/fallback_video_encoder.cpp"
   "src/fallback_video_encoder.h"
-  "src/frame_grabber.h"
   "src/frame_processor.h"
   "src/hardware_h264_encoder.cpp"
   "src/hardware_h264_encoder.h"
   "src/hresult_errors.cpp"
   "src/hresult_errors.h"
   "src/image_encoder.cpp"
-  "src/image_encoder.h"
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"
   "src/media_clock.h"
@@ -70,27 +57,17 @@ list(APPEND PLUGIN_SOURCES
   "src/mf_video_encoder.h"
   "src/monitor_provider.cpp"
   "src/monitor_provider.h"
-  "src/pcm16.h"
   "src/pixel_format.h"
-  "src/recorder_controller.cpp"
-  "src/recorder_controller.h"
-  "src/recorder_error.h"
+  "src/platform_types.h"
   "src/recording_session.cpp"
   "src/recording_session.h"
-  "src/recording_session_interface.h"
-  "src/resolution_policy.cpp"
-  "src/resolution_policy.h"
-  "src/screenshot.h"
   "src/screenshot_service.cpp"
   "src/screenshot_service.h"
-  "src/serial_executor.cpp"
-  "src/serial_executor.h"
   "src/session_factory.cpp"
   "src/session_factory.h"
   "src/string_utils.h"
   "src/tracked_texture_pool.cpp"
   "src/tracked_texture_pool.h"
-  "src/ui_dispatcher.h"
   "src/video_encoder.h"
   "src/video_processor_scaler.cpp"
   "src/video_processor_scaler.h"
@@ -104,8 +81,6 @@ list(APPEND PLUGIN_SOURCES
   "src/wgc_capture.h"
   "src/wgc_frame_grabber.cpp"
   "src/wgc_frame_grabber.h"
-  "src/webp_image_encoder.cpp"
-  "src/webp_image_encoder.h"
   "src/wic_image_encoder.cpp"
   "src/wic_image_encoder.h"
   "src/win32_clipboard.cpp"
@@ -123,30 +98,8 @@ list(APPEND PLUGIN_SOURCES
 # Media Foundation).
 set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid dwmapi windowscodecs)
 
-# libwebp encodes WebP screenshots (Windows has no WebP encoder). Its sources
-# are compiled into a static library here instead of add_subdirectory(), so
-# its install rules do not copy headers and libraries into the app bundle.
-# The decoder (src/dec) is only linked into the tests.
-include(FetchContent)
-FetchContent_Declare(
-  libwebp
-  URL https://github.com/webmproject/libwebp/archive/refs/tags/v1.5.0.zip
-  # No CMakeLists.txt there: download only.
-  SOURCE_SUBDIR do-not-add-subdirectory
-)
-FetchContent_MakeAvailable(libwebp)
-enable_language(C)
-file(GLOB DSR_WEBP_SOURCES
-  "${libwebp_SOURCE_DIR}/sharpyuv/*.c"
-  "${libwebp_SOURCE_DIR}/src/dec/*.c"
-  "${libwebp_SOURCE_DIR}/src/dsp/*.c"
-  "${libwebp_SOURCE_DIR}/src/enc/*.c"
-  "${libwebp_SOURCE_DIR}/src/utils/*.c"
-)
-add_library(desktop_screen_recorder_webp STATIC ${DSR_WEBP_SOURCES})
-target_include_directories(desktop_screen_recorder_webp
-  PRIVATE "${libwebp_SOURCE_DIR}"
-  PUBLIC "${libwebp_SOURCE_DIR}/src")
+# libwebp, for WebP screenshots.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../common/webp.cmake")
 
 # C++/WinRT needs C++20: in C++17 mode it falls back to <experimental/coroutine>,
 # which recent MSVC versions reject.
@@ -154,6 +107,8 @@ function(apply_plugin_settings TARGET)
   target_compile_features(${TARGET} PRIVATE cxx_std_20)
   # Keep windows.h from defining min/max macros that break std::min/std::max.
   target_compile_definitions(${TARGET} PRIVATE NOMINMAX)
+  target_include_directories(${TARGET} PRIVATE
+    ${DSR_COMMON_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(${TARGET} PRIVATE ${PLUGIN_SYSTEM_LIBRARIES})
   target_link_libraries(${TARGET} PRIVATE desktop_screen_recorder_webp)
 endfunction()
@@ -219,20 +174,15 @@ FetchContent_MakeAvailable(googletest)
 # The plugin's C API is not very useful for unit testing, so build the sources
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
+  ${DSR_COMMON_TEST_SOURCES}
   test/acceptance_test.cpp
   test/audio_file_writer_test.cpp
-  test/audio_mixer_test.cpp
   test/audio_sync_test.cpp
   test/audio_test_utils.h
-  test/audio_timeline_test.cpp
-  test/bitrate_policy_test.cpp
   test/clipboard_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
   test/fake_audio_device_provider.h
-  test/fake_audio_source.h
   test/fake_monitor_provider.h
-  test/fake_screenshot.h
-  test/fake_recording_session.h
   test/fake_window_provider.h
   test/fallback_video_encoder_test.cpp
   test/frame_grabber_test.cpp
@@ -241,9 +191,7 @@ add_executable(${TEST_RUNNER}
   test/mf_gpu_video_encoder_test.cpp
   test/mf_video_encoder_test.cpp
   test/monitor_provider_test.cpp
-  test/recorder_controller_test.cpp
   test/recording_session_test.cpp
-  test/resolution_policy_test.cpp
   test/screenshot_service_test.cpp
   test/session_factory_test.cpp
   test/test_utils.h

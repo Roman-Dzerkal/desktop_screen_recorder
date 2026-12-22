@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -87,8 +88,8 @@ TEST(AudioMixerSingleInputTest, PassesFramesThrough) {
 TEST(AudioRecorderTest, MixesSourcesIntoOneGaplessTrack) {
   CollectingSink sink;
   AudioRecorder recorder(Sources(0.25f, 0.5f));
-  recorder.Start(&sink, QpcNowHns(), nullptr);
-  Sleep(300);
+  recorder.Start(&sink, MonotonicNowHns(), nullptr);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
   recorder.Finish(5'000'000);  // 500 ms: padded with silence after ~300 ms.
   const std::vector<float> values = sink.values();
   ASSERT_GE(values.size(), size_t{24000} * 2);
@@ -107,13 +108,13 @@ TEST(AudioRecorderTest, FailedSourceStopsTheOthers) {
   CollectingSink sink;
   AudioRecorder recorder(std::move(sources));
   try {
-    recorder.Start(&sink, QpcNowHns(), nullptr);
+    recorder.Start(&sink, MonotonicNowHns(), nullptr);
     FAIL() << "Start() should have thrown";
   } catch (const RecorderErrorException& e) {
     EXPECT_EQ(e.error().code, ErrorCode::kAudioDeviceNotFound);
   }
   const size_t written = sink.values().size();
-  Sleep(100);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
   EXPECT_EQ(sink.values().size(), written) << "The first source must be stopped.";
 }
 
