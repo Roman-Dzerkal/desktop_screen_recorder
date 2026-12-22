@@ -1,6 +1,8 @@
 // Records the real screen through the full Flutter -> native pipeline.
 //
 // Run on Windows: flutter test integration_test -d windows
+// Run on Linux, on a virtual X11 screen:
+//   ../linux/test/run_tests.sh flutter test integration_test -d linux
 
 import 'dart:io';
 
@@ -16,12 +18,18 @@ void main() {
   setUp(() => directory = Directory.systemTemp.createTempSync('dsr_it_'));
   tearDown(() => directory.deleteSync(recursive: true));
 
+  String file(String name, [String? child]) =>
+      [directory.path, name, if (child != null) child].join(Platform.pathSeparator);
+
+  // Not implemented on Linux yet.
+  final notOnLinux = Platform.isLinux;
+
   testWidgets('records the primary monitor to an MP4 file',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final states = <RecordingState>[];
     final subscription = recorder.states.listen(states.add);
-    final path = '${directory.path}\\recording.mp4';
+    final path = file('recording.mp4');
 
     expect(await recorder.getState(), RecordingState.idle);
     await recorder.startRecording(RecordingOptions(outputPath: path));
@@ -59,7 +67,7 @@ void main() {
     expect(monitors.map((m) => m.id).toSet(), hasLength(monitors.length));
 
     for (final monitor in monitors) {
-      final path = '${directory.path}\\monitor_${monitors.indexOf(monitor)}.mp4';
+      final path = file('monitor_${monitors.indexOf(monitor)}.mp4');
       await recorder.startRecording(
           RecordingOptions(outputPath: path, source: MonitorSource(monitorId: monitor.id)));
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -75,7 +83,7 @@ void main() {
   testWidgets('records without cursor and border', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();
-    final path = '${directory.path}\\no_cursor_no_border.mp4';
+    final path = file('no_cursor_no_border.mp4');
     await recorder.startRecording(
       RecordingOptions(outputPath: path, showCursor: false, showBorder: false),
     );
@@ -89,7 +97,7 @@ void main() {
       (tester) async {
     final recorder = DesktopScreenRecorder();
     for (final quality in VideoQuality.values) {
-      final path = '${directory.path}\\quality_${quality.name}.mp4';
+      final path = file('quality_${quality.name}.mp4');
       await recorder.startRecording(RecordingOptions(outputPath: path, quality: quality));
       await Future<void>.delayed(const Duration(milliseconds: 500));
       final result = await recorder.stopRecording();
@@ -102,7 +110,7 @@ void main() {
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
-    final path = '${directory.path}\\p720.mp4';
+    final path = file('p720.mp4');
     await recorder
         .startRecording(RecordingOptions(outputPath: path, resolution: VideoResolution.p720));
     await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -117,10 +125,10 @@ void main() {
   });
 
   testWidgets('records a region of the primary monitor',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
-    final path = '${directory.path}\\region.mp4';
+    final path = file('region.mp4');
     await recorder.startRecording(RecordingOptions(
       outputPath: path,
       source: RegionSource(
@@ -142,8 +150,8 @@ void main() {
     );
   });
 
-  testWidgets('lists and records the app window', timeout: const Timeout(Duration(seconds: 30)),
-      (tester) async {
+  testWidgets('lists and records the app window',
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final windows = await recorder.getWindows();
     expect(windows, isNotEmpty);
@@ -152,7 +160,7 @@ void main() {
     );
     final finished = recorder.finishedRecordings.first;
 
-    final path = '${directory.path}\\window.mp4';
+    final path = file('window.mp4');
     await recorder.startRecording(RecordingOptions(outputPath: path, source: WindowSource(app.id)));
     await Future<void>.delayed(const Duration(milliseconds: 500));
     final result = await recorder.stopRecording();
@@ -171,7 +179,7 @@ void main() {
   testWidgets('records with the hardware encoder allowed',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
-    final path = '${directory.path}\\hardware.mp4';
+    final path = file('hardware.mp4');
     await recorder.startRecording(RecordingOptions(outputPath: path, hardwareEncoder: true));
     await Future<void>.delayed(const Duration(seconds: 1));
     final result = await recorder.stopRecording();
@@ -182,10 +190,10 @@ void main() {
     expect(result.encoder!.name, isNotEmpty);
   });
 
-  testWidgets('records the system audio', timeout: const Timeout(Duration(seconds: 30)),
-      (tester) async {
+  testWidgets('records the system audio',
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
-    final path = '${directory.path}\\audio.mp4';
+    final path = file('audio.mp4');
     await recorder.startRecording(RecordingOptions(
       outputPath: path,
       audio: const AudioOptions(systemAudio: true),
@@ -198,11 +206,11 @@ void main() {
   });
 
   testWidgets('also saves the audio track to a separate file',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     for (final extension in ['m4a', 'wav']) {
-      final path = '${directory.path}\\separate_$extension.mp4';
-      final audioPath = '${directory.path}\\separate.$extension';
+      final path = file('separate_$extension.mp4');
+      final audioPath = file('separate.$extension');
       await recorder.startRecording(RecordingOptions(
         outputPath: path,
         audio: AudioOptions(systemAudio: true, separateAudioPath: audioPath),
@@ -222,11 +230,11 @@ void main() {
   });
 
   testWidgets('lists microphones and records one mixed with the system audio',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final devices = await recorder.getAudioDevices();
     expect(devices.where((d) => d.isDefault).length, lessThanOrEqualTo(1));
-    final path = '${directory.path}\\mic.mp4';
+    final path = file('mic.mp4');
     if (devices.isEmpty) {
       await expectLater(
         recorder.startRecording(RecordingOptions(
@@ -259,7 +267,7 @@ void main() {
   });
 
   testWidgets('takes screenshots of a monitor, a region and the app window',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     const signatures = {
@@ -268,7 +276,7 @@ void main() {
       ImageFormat.webp: [0x52, 0x49, 0x46, 0x46],
     };
     for (final format in ImageFormat.values) {
-      final path = '${directory.path}\\shot${format.extensions.first}';
+      final path = file('shot${format.extensions.first}');
       final shot = await recorder.takeScreenshot(ScreenshotOptions(
         destination: ScreenshotDestination.file(path),
         format: format,
@@ -281,7 +289,7 @@ void main() {
     }
 
     final region = await recorder.takeScreenshot(ScreenshotOptions(
-      destination: ScreenshotDestination.file('${directory.path}\\region.png'),
+      destination: ScreenshotDestination.file(file('region.png')),
       source: RegionSource(monitorId: primary.id, x: 0, y: 0, width: 400, height: 300),
     ));
     expect([region.width, region.height], [400, 300]);
@@ -298,10 +306,10 @@ void main() {
     expect(window.width, inInclusiveRange(2, 1280));
   });
 
-  testWidgets('refuses screenshots while recording', timeout: const Timeout(Duration(seconds: 30)),
-      (tester) async {
+  testWidgets('refuses screenshots while recording',
+      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
-    await recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\a.mp4'));
+    await recorder.startRecording(RecordingOptions(outputPath: file('a.mp4')));
     await expectLater(
       recorder
           .takeScreenshot(const ScreenshotOptions(destination: ScreenshotDestination.clipboard())),
@@ -310,8 +318,8 @@ void main() {
     );
     await recorder.stopRecording();
     await expectLater(
-      recorder.takeScreenshot(ScreenshotOptions(
-          destination: ScreenshotDestination.file('${directory.path}\\missing\\a.png'))),
+      recorder.takeScreenshot(
+          ScreenshotOptions(destination: ScreenshotDestination.file(file('missing', 'a.png')))),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.fileAccessDenied)),
     );
@@ -320,7 +328,7 @@ void main() {
   testWidgets('pauses and resumes, leaving the paused time out',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
-    final path = '${directory.path}\\paused.mp4';
+    final path = file('paused.mp4');
     await expectLater(
       recorder.pauseRecording(),
       throwsA(
@@ -328,7 +336,7 @@ void main() {
     );
     await recorder.startRecording(RecordingOptions(
       outputPath: path,
-      audio: const AudioOptions(systemAudio: true),
+      audio: notOnLinux ? null : const AudioOptions(systemAudio: true),
     ));
     await expectLater(
       recorder.resumeRecording(),
@@ -359,7 +367,7 @@ void main() {
           isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.notRecording)),
     );
     await expectLater(
-      recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\missing\\a.mp4')),
+      recorder.startRecording(RecordingOptions(outputPath: file('missing', 'a.mp4'))),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.invalidOutputPath)),
     );
@@ -367,15 +375,14 @@ void main() {
 
     await expectLater(
       recorder.startRecording(RecordingOptions(
-          outputPath: '${directory.path}\\a.mp4',
-          source: const MonitorSource(monitorId: r'\\.\NO_SUCH'))),
+          outputPath: file('a.mp4'), source: const MonitorSource(monitorId: r'\\.\NO_SUCH'))),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.monitorNotFound)),
     );
     expect(await recorder.getState(), RecordingState.error);
 
     // A new recording is possible after an error.
-    await recorder.startRecording(RecordingOptions(outputPath: '${directory.path}\\ok.mp4'));
+    await recorder.startRecording(RecordingOptions(outputPath: file('ok.mp4')));
     await recorder.stopRecording();
   });
 }
