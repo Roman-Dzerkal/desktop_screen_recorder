@@ -26,12 +26,12 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 
 | 🖥️ Display capture | 🎞️ Video output | ⚡ Encoding | 🎛️ Recording controls |
 |:---:|:---:|:---:|:---:|
-| Select any connected monitor | MP4 / H.264 | Software or opt-in hardware | FPS, quality, cursor, border |
+| Monitor, window or region | MP4 / H.264 | Software or opt-in hardware | FPS, quality, resolution, cursor, border |
 
 **Built on Windows Graphics Capture, Direct3D 11, and Media Foundation.** No FFmpeg executable or bundled encoder binaries required.
 
 > [!IMPORTANT]
-> **v0.2.0 supports Windows screen recording only.** macOS and Linux implementations are planned, not available. Audio, window capture, and region capture are not supported yet.
+> **v0.3.0 supports Windows screen recording only.** macOS and Linux implementations are planned, not available. Audio is not supported yet.
 
 ## Contents
 
@@ -50,7 +50,7 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 
 ## See It in Action
 
-The [Flutter example application](example/) lets you select a monitor, configure recording quality and encoding, and start or stop an MP4 recording.
+The [Flutter example application](example/) lets you pick a monitor, a window or a region, configure quality, resolution and encoding, and start or stop an MP4 recording.
 
 <!-- Add a real capture of the example app here when available.
 <div align="center">
@@ -73,8 +73,9 @@ flutter run -d windows
 ## Why Desktop Screen Recorder?
 
 - **Native Windows capture.** Uses Windows Graphics Capture and Direct3D 11 rather than a command-line screen recorder.
-- **Pick your display.** Discover connected monitors with `getMonitors()` and record the one you choose.
+- **Pick what to record.** A whole monitor, a single window from `getWindows()`, or a region of a monitor. Closing a recorded window finishes the recording and keeps the file.
 - **Control the output.** Record H.264 video in MP4 at **15, 24, 30, or 60 FPS**, with three quality presets.
+- **Limit the output size.** Scale 4K down to 1080p or 720p on the GPU with `resolution`.
 - **Choose your encoder.** Software encoding by default, with optional hardware H.264 encoding and software fallback.
 - **Customize the capture.** Include or hide the cursor and request capture-border removal on supported Windows versions.
 - **Flutter-friendly lifecycle.** Start and stop from Dart, observe recording states, and handle typed errors.
@@ -108,9 +109,10 @@ Future<void> recordScreen() async {
     await recorder.startRecording(
       RecordingOptions(
         outputPath: r'C:\Videos\recording.mp4',
-        monitorId: monitors.first.id,
+        source: MonitorSource(monitorId: monitors.first.id),
         fps: 30,
         quality: VideoQuality.high,
+        resolution: VideoResolution.p1080,
         showCursor: true,
         showBorder: true,
         hardwareEncoder: false,
@@ -146,6 +148,16 @@ await recorder.startRecording(
 );
 ```
 
+**Upgrading from v0.2.0?** `monitorId` still works but is deprecated:
+
+```dart
+// v0.2.0
+RecordingOptions(outputPath: path, monitorId: id);
+
+// v0.3.0
+RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
+```
+
 ---
 
 ## Recording Options
@@ -153,9 +165,10 @@ await recorder.startRecording(
 | Option | Purpose | Values / behavior |
 |---|---|---|
 | `outputPath` | Destination MP4 file | Writable file path |
-| `monitorId` | Display to record | Monitor ID from `getMonitors()`; omitted = primary |
+| `source` | What to record | `MonitorSource(monitorId:)` (default: primary monitor), `WindowSource(windowId)`, `RegionSource(monitorId:, x:, y:, width:, height:)` |
 | `fps` | Output frame rate | `15`, `24`, `30`, `60` |
 | `quality` | Video bitrate preset | `VideoQuality.low`, `.medium` (default), `.high` |
+| `resolution` | Maximum video size | `VideoResolution.original` (default), `.p720`, `.p1080`, `.p1440`, `.p2160`; keeps aspect ratio, never upscales |
 | `showCursor` | Include mouse pointer | `true` / `false`; Windows 10 2004+ |
 | `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11 |
 | `hardwareEncoder` | Request hardware H.264 | `false` by default; falls back to software |
@@ -174,9 +187,29 @@ for (final monitor in monitors) {
 
 The monitor list includes display names, positions, and dimensions. The primary monitor is listed first.
 
+### Window and region capture
+
+```dart
+final windows = await recorder.getWindows();
+final notepad = windows.firstWhere((w) => w.processName == 'notepad.exe');
+await recorder.startRecording(
+  RecordingOptions(outputPath: path, source: WindowSource(notepad.id)),
+);
+
+// Or a 1280x720 rectangle of the primary monitor:
+await recorder.startRecording(
+  RecordingOptions(
+    outputPath: path,
+    source: const RegionSource(x: 0, y: 0, width: 1280, height: 720),
+  ),
+);
+```
+
+A window keeps the video size it had at the start; when it is resized, its content is scaled to fit with black bars. If the window is closed (or a recorded monitor is disconnected), the recording finishes on its own: the file is saved and `finishedRecordings` emits a result with `endReason: RecordingEndReason.sourceClosed`.
+
 ### Recording states & errors
 
-The `states` stream reports `idle`, `starting`, `recording`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, and `captureUnavailable`.
+The `states` stream reports `idle`, `starting`, `recording`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, and `captureUnavailable`.
 
 ---
 
@@ -203,7 +236,7 @@ flowchart LR
     E --> F[H.264 / MP4 file]
 ```
 
-The Windows backend captures a selected monitor, processes frames through a Direct3D 11-based pipeline, and writes H.264 video using Media Foundation.
+The Windows backend captures a monitor or a window, crops and scales frames on the GPU with the Direct3D 11 video processor when needed, and writes H.264 video using Media Foundation.
 
 The current implementation copies frames through system memory before encoding; a zero-copy GPU path remains a future optimization.
 
@@ -214,13 +247,14 @@ The current implementation copies frames through system memory before encoding; 
 This is an early-stage native recording library. Please review these constraints before using it in production:
 
 - **Video only:** no microphone or system audio.
-- **One monitor per recording:** no individual window or custom region capture; one active recording per process.
-- **Output resolution:** matches the selected monitor's native dimensions (odd dimensions are rounded down to even).
+- **One active recording per process.** A region must lie inside a single monitor.
+- **Output resolution:** the source size, or smaller with `resolution` (odd dimensions are rounded down to even). A window's video size is fixed when recording starts.
 - **Windows feature differences:** cursor control requires Windows 10 version 2004+; hiding the capture border requires Windows 11. Older systems ignore unsupported options.
 - **Software encoding is the default.** CPU consumption increases with frame rate, resolution, and screen activity.
 - **Hardware encoding caveat:** testing identified an NVIDIA driver-related leak of approximately five OS handles per recording when hardware encoding is enabled. Avoid repeated, unattended recording sessions with this option until the issue is resolved.
 - **Bitrate is an average**, not a strict per-second limit; very short clips may be larger than expected.
-- **Monitor disconnection during capture** has not yet been manually validated.
+- **Each new window costs about one OS handle** for the life of the process (a Windows Graphics Capture limitation). Recording the same window again costs nothing.
+- **A minimized window** produces no new frames; the video repeats its last frame until it is restored.
 
 The recorder maintains a constant output frame rate by repeating the last frame when the display is static and skipping frames if the encoder falls behind.
 
@@ -235,10 +269,10 @@ The recorder maintains a constant output frame rate by repeating the last frame 
 | Multi-monitor selection | ✅ |
 | Cursor and capture-border options | ✅ |
 | Optional hardware H.264 encoding | ✅ |
-| Window and region capture | Planned |
+| Window and region capture | ✅ |
 | Microphone and system audio | Planned |
 | Pause and resume | Planned |
-| Output resolution controls | Planned |
+| Output resolution controls | ✅ |
 | Zero-copy GPU encoding | Planned |
 | macOS and Linux backends | Planned |
 

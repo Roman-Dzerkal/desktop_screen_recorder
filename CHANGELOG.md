@@ -1,3 +1,17 @@
+## 0.3.0
+
+Window and region capture and a resolution limit on Windows.
+
+* `RecordingOptions.source` chooses what to record: `MonitorSource` (a monitor, the primary one by default), `WindowSource` (a top-level window) or `RegionSource` (a rectangle of a monitor, in physical pixels from its top-left corner).
+* `getWindows()` lists the windows that can be recorded (`DesktopWindow`: id, title, process name, position, size, minimized flag), like Alt+Tab does.
+* A recorded window keeps the video size it had at the start: when the window is resized, its content is scaled to fit, with black bars. A minimized window repeats its last frame.
+* `resolution` (`VideoResolution.original`, `p720`, `p1080`, `p1440`, `p2160`; default `original`) scales the video down on the GPU, keeping the aspect ratio and never scaling up. 1080p60 scaled to 720p uses about half the CPU of the original size with the software encoder.
+* When the recorded window is closed or the monitor is disconnected, the recording now finishes normally: the file is saved, the state goes to `idle` and the result has `endReason: RecordingEndReason.sourceClosed`. Previously a disconnected monitor ended the recording with an error.
+* `finishedRecordings` streams every saved recording, whether it was stopped with `stopRecording()` or finished because its source was closed. `RecordingResult.endReason` tells which.
+* New error codes: `windowNotFound` (the window does not exist or cannot be captured) and `invalidRegion` (the region is empty or does not fit inside its monitor).
+* `RecordingOptions.monitorId` is deprecated; use `source: MonitorSource(monitorId: ...)`. It keeps working until 1.0.
+* Example app: monitor, window or region source and a resolution selector.
+
 ## 0.2.1+1
 
 * Fix the README banner on pub.dev: it is now loaded from GitHub, because the image is not part of the published package. No code changes.
