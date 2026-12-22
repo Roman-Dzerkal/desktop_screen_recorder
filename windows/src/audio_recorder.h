@@ -38,6 +38,11 @@ class AudioRecorder {
   // RecorderErrorException; then no source is left running.
   void Start(IAudioSink* sink, int64_t start_hns, ErrorHandler on_error);
 
+  // Leaves out the audio captured from QPC time |time_hns| until Resume();
+  // the track then follows on seamlessly. Sources keep running.
+  void Pause(int64_t time_hns);
+  void Resume(int64_t time_hns);
+
   // Stops capturing and pads the track with silence to |duration_hns|.
   // Throws the sink's RecorderErrorException.
   void Finish(int64_t duration_hns);

@@ -120,5 +120,67 @@ TEST_F(AudioTimelineTest, FinishDoesNotTruncate) {
   EXPECT_EQ(timeline_.position(), 4800);
 }
 
+TEST_F(AudioTimelineTest, PausedAudioIsLeftOutAndTheTrackContinues) {
+  Push(0, 4800, 0.5f);
+  timeline_.Pause(At(4800));
+  Push(4800, 4800, 0.9f);  // Captured while paused.
+  timeline_.Resume(At(48000));
+  Push(48000, 480, 0.25f);
+  ASSERT_EQ(timeline_.position(), 5280);
+  EXPECT_EQ(FrameValue(4799), 0.5f);
+  EXPECT_EQ(FrameValue(4800), 0.25f);
+}
+
+TEST_F(AudioTimelineTest, PacketsAcrossAPauseAreCut) {
+  timeline_.Pause(At(1000));
+  timeline_.Resume(At(3000));
+  // One packet over the whole pause; each frame holds its index.
+  std::vector<float> samples(4800 * 2);
+  for (size_t i = 0; i < samples.size(); ++i) samples[i] = static_cast<float>(i / 2);
+  timeline_.Push({samples.data(), 4800, At(0), false});
+  ASSERT_EQ(timeline_.position(), 2800);
+  EXPECT_EQ(FrameValue(999), 999.0f);
+  EXPECT_EQ(FrameValue(1000), 3000.0f);
+  EXPECT_EQ(FrameValue(2799), 4799.0f);
+}
+
+TEST_F(AudioTimelineTest, LatePacketsFromBeforeThePauseAreKept) {
+  timeline_.Pause(At(4800));
+  Push(0, 4800, 0.5f);  // Arrives after Pause() but was captured before.
+  EXPECT_EQ(timeline_.position(), 4800);
+}
+
+TEST_F(AudioTimelineTest, HeartbeatsDoNotFillThePausedTime) {
+  Push(0, 480, 0.5f);
+  timeline_.Pause(At(4800));
+  timeline_.Push({nullptr, 0, At(480000), true});  // 10 s later, still paused.
+  EXPECT_EQ(timeline_.position(), 4800);  // Silence up to the pause only.
+  timeline_.Resume(At(480000));
+  Push(480000, 480, 0.25f);
+  ASSERT_EQ(timeline_.position(), 5280);
+  EXPECT_EQ(FrameValue(4800), 0.25f);
+}
+
+TEST_F(AudioTimelineTest, SeveralPausesAddUp) {
+  timeline_.Pause(At(480));
+  timeline_.Pause(At(960));  // Ignored: already paused.
+  timeline_.Resume(At(1440));
+  timeline_.Resume(At(9600));  // Ignored: not paused.
+  timeline_.Pause(At(2400));
+  timeline_.Resume(At(3360));
+  Push(9600, 480, 0.25f);
+  // 9600 - (1440 - 480) - (3360 - 2400) = 7680 frames of recorded time.
+  ASSERT_EQ(timeline_.position(), 8160);
+  EXPECT_EQ(FrameValue(7679), 0.0f);
+  EXPECT_EQ(FrameValue(7680), 0.25f);
+}
+
+TEST_F(AudioTimelineTest, FinishWhilePausedPadsToTheDuration) {
+  Push(0, 480, 0.5f);
+  timeline_.Pause(At(480));
+  timeline_.Finish(1000000);  // 100 ms.
+  EXPECT_EQ(timeline_.position(), 4800);
+}
+
 }  // namespace test
 }  // namespace desktop_screen_recorder

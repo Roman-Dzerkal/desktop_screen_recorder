@@ -88,6 +88,16 @@ void AudioRecorder::Start(IAudioSink* sink, int64_t start_hns, ErrorHandler on_e
   }
 }
 
+void AudioRecorder::Pause(int64_t time_hns) {
+  std::lock_guard lock(mutex_);
+  for (AudioTimeline& timeline : timelines_) timeline.Pause(time_hns);
+}
+
+void AudioRecorder::Resume(int64_t time_hns) {
+  std::lock_guard lock(mutex_);
+  for (AudioTimeline& timeline : timelines_) timeline.Resume(time_hns);
+}
+
 void AudioRecorder::Finish(int64_t duration_hns) {
   StopSources();
   std::lock_guard lock(mutex_);

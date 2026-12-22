@@ -17,6 +17,8 @@ namespace desktop_screen_recorder {
 //   is dropped;
 // - small timestamp jitter (under kToleranceHns) is ignored, so continuous
 //   audio is written back to back without clicks.
+// - audio captured while the recording is paused is dropped, and the time
+//   after a pause follows on seamlessly.
 // Heartbeats fill silence up to kHeartbeatLagHns before their time, leaving
 // room for packets that are still on their way. Not thread-safe.
 class AudioTimeline {
@@ -33,6 +35,11 @@ class AudioTimeline {
 
   void Push(const AudioPacket& packet);
 
+  // Audio from QPC time |time_hns| on is left out until Resume(). Pausing
+  // twice, or resuming while not paused, is ignored.
+  void Pause(int64_t time_hns);
+  void Resume(int64_t time_hns);
+
   // Pads with silence up to |duration_hns| from the start. Later packets
   // are ignored.
   void Finish(int64_t duration_hns);
@@ -41,7 +48,17 @@ class AudioTimeline {
   int64_t position() const { return position_; }
 
  private:
+  struct PausedSpan {
+    int64_t begin;  // QPC time.
+    int64_t end;    // kOpen while paused.
+  };
+  static constexpr int64_t kOpen = INT64_MAX;
+
+  // Time of the track at QPC |time_hns|: from the start, without the paused
+  // time. Inside a pause, the time at which it began.
+  int64_t RecordedHns(int64_t time_hns) const;
   int64_t FramesAt(int64_t time_hns) const;
+  void PushPart(int64_t time_hns, const float* samples, int64_t frames, bool silent);
   void WriteSilence(int64_t frames);
   void Write(const float* samples, int64_t frames);
 
@@ -51,6 +68,7 @@ class AudioTimeline {
   int64_t position_ = 0;
   bool finished_ = false;
   std::vector<float> silence_;
+  std::vector<PausedSpan> paused_;  // In order; only the last may be open.
 };
 
 }  // namespace desktop_screen_recorder
