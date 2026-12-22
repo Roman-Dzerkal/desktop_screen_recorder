@@ -318,6 +318,8 @@ class _RecorderPageState extends State<RecorderPage> {
             if (result != null) ...[
               SelectableText('Saved: ${result.path}', key: const Key('result')),
               Text('Duration: ${result.duration}, size: ${result.width}x${result.height}'),
+              if (result.encoder case final encoder?)
+                Text('Encoder: ${describeEncoder(encoder)}', key: const Key('encoder')),
               if (result.audioPath != null)
                 SelectableText('Audio: ${result.audioPath}', key: const Key('audioResult')),
               if (result.endReason == RecordingEndReason.sourceClosed)
@@ -349,4 +351,11 @@ class _RecorderPageState extends State<RecorderPage> {
       ),
     );
   }
+}
+
+/// How the example shows which H.264 encoder a recording used, e.g.
+/// `hardware (NVIDIA H.264 Encoder MFT)`.
+String describeEncoder(VideoEncoderInfo encoder) {
+  final kind = encoder.isHardware ? 'hardware' : 'software';
+  return encoder.name == null ? kind : '$kind (${encoder.name})';
 }

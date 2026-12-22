@@ -36,6 +36,8 @@ void main() {
     expect(result.duration.inMilliseconds, closeTo(2000, 300));
     expect(result.width, greaterThan(0));
     expect(result.height, greaterThan(0));
+    expect(result.encoder?.isHardware, isFalse);
+    expect(result.encoder?.name, isNotEmpty);
     expect(File(path).lengthSync(), greaterThan(0));
     expect(states, [
       RecordingState.starting,
@@ -175,6 +177,9 @@ void main() {
     final result = await recorder.stopRecording();
     expect(result.duration.inMilliseconds, closeTo(1000, 300));
     expect(File(path).lengthSync(), greaterThan(0));
+    // Hardware when the GPU has a usable H.264 encoder, otherwise the fallback.
+    expect(result.encoder, isNotNull);
+    expect(result.encoder!.name, isNotEmpty);
   });
 
   testWidgets('records the system audio', timeout: const Timeout(Duration(seconds: 30)),
