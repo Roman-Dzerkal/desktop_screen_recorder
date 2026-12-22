@@ -9,18 +9,23 @@ namespace desktop_screen_recorder {
 
 namespace {
 
-std::unique_ptr<IAudioSource> CreateAudioSource(const AudioCaptureOptions& options) {
-  if (!options.system_audio) {
+std::vector<std::unique_ptr<IAudioSource>> CreateAudioSources(const AudioCaptureOptions& options) {
+  std::vector<std::unique_ptr<IAudioSource>> sources;
+  if (options.system_audio) sources.push_back(WasapiAudioSource::SystemOutput());
+  if (options.microphone) {
+    sources.push_back(WasapiAudioSource::Microphone(options.microphone->device_id));
+  }
+  if (sources.empty()) {
     throw RecorderErrorException(ErrorCode::kAudioUnavailable, "No audio source was selected.");
   }
-  return std::make_unique<WasapiAudioSource>();
+  return sources;
 }
 
 }  // namespace
 
 WgcSessionFactory::WgcSessionFactory(std::shared_ptr<CapturePlanner> planner,
                                      AudioSourceFactory audio)
-    : planner_(std::move(planner)), audio_(audio ? std::move(audio) : CreateAudioSource) {}
+    : planner_(std::move(planner)), audio_(audio ? std::move(audio) : CreateAudioSources) {}
 
 WgcSessionFactory::WgcSessionFactory(std::shared_ptr<const IMonitorProvider> monitors)
     : WgcSessionFactory(std::make_shared<CapturePlanner>(std::move(monitors))) {}

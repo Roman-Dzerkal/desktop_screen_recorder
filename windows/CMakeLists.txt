@@ -20,6 +20,7 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/audio_device_provider.h"
   "src/audio_mixer.cpp"
   "src/audio_mixer.h"
   "src/audio_recorder.cpp"
@@ -72,6 +73,8 @@ list(APPEND PLUGIN_SOURCES
   "src/video_encoder.h"
   "src/video_processor_scaler.cpp"
   "src/video_processor_scaler.h"
+  "src/wasapi_audio_device_provider.cpp"
+  "src/wasapi_audio_device_provider.h"
   "src/wasapi_audio_source.cpp"
   "src/wasapi_audio_source.h"
   "src/wgc_capture.cpp"
@@ -201,6 +204,7 @@ add_executable(${TEST_RUNNER}
   test/bitrate_policy_test.cpp
   test/clipboard_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
+  test/fake_audio_device_provider.h
   test/fake_audio_source.h
   test/fake_monitor_provider.h
   test/fake_screenshot.h

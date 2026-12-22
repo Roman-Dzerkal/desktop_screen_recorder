@@ -2,21 +2,27 @@
 #define DESKTOP_SCREEN_RECORDER_WASAPI_AUDIO_SOURCE_H_
 
 #include <atomic>
+#include <memory>
+#include <string>
 #include <thread>
 
 #include "audio_source.h"
 
 namespace desktop_screen_recorder {
 
-// Captures what the default output device plays (WASAPI loopback, shared
-// mode), converted by Windows to 48 kHz stereo float whatever the device's
-// own format. Polls every 10 ms and sends a heartbeat when nothing was
-// played. When the device goes away (headphones unplugged), it reopens the
-// new default device and sends heartbeats in between. A change of the
-// default device alone keeps capturing the old one.
+// Captures an audio endpoint with WASAPI in shared mode, converted by
+// Windows to 48 kHz stereo float whatever the device's own format:
+// - SystemOutput(): what the default output device plays (loopback);
+// - Microphone(id): a capture device, or the default one for an empty id.
+// Polls every 10 ms and sends a heartbeat when nothing was captured. When
+// the device goes away (unplugged), it keeps trying to open the endpoint
+// again (the new default device, or the same id when it comes back) and
+// sends heartbeats in between, so the track continues with silence.
 class WasapiAudioSource final : public IAudioSource {
  public:
-  WasapiAudioSource() = default;
+  static std::unique_ptr<WasapiAudioSource> SystemOutput();
+  static std::unique_ptr<WasapiAudioSource> Microphone(std::wstring device_id);
+
   ~WasapiAudioSource() override;
 
   WasapiAudioSource(const WasapiAudioSource&) = delete;
@@ -24,12 +30,19 @@ class WasapiAudioSource final : public IAudioSource {
 
   AudioFormat format() const override { return {48000, 2}; }
 
-  // kAudioUnavailable when there is no output device or it cannot be
-  // captured.
+  // System output: kAudioUnavailable when there is no output device or it
+  // cannot be captured. Microphone: kAudioDeviceNotFound when the device
+  // (or any microphone, for the default) does not exist, kAudioUnavailable
+  // when it cannot be opened.
   void Start(PacketHandler on_packet, ErrorHandler on_error) override;
   void Stop() override;
 
  private:
+  WasapiAudioSource(bool loopback, std::wstring device_id)
+      : loopback_(loopback), device_id_(std::move(device_id)) {}
+
+  bool loopback_;
+  std::wstring device_id_;  // Empty: the default device.
   std::thread thread_;
   std::atomic<bool> stop_{false};
 };

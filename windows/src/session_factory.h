@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "audio_source.h"
 #include "capture_planner.h"
@@ -17,14 +18,14 @@ namespace desktop_screen_recorder {
 // from its single executor thread.
 class WgcSessionFactory {
  public:
-  // The audio source for RecordingOptions::audio. Throws
+  // The audio sources to mix for RecordingOptions::audio. Throws
   // RecorderErrorException(kAudioUnavailable) for options it cannot record.
-  using AudioSourceFactory =
-      std::function<std::unique_ptr<IAudioSource>(const AudioCaptureOptions& options)>;
+  using AudioSourceFactory = std::function<std::vector<std::unique_ptr<IAudioSource>>(
+      const AudioCaptureOptions& options)>;
 
   // Shares |planner| (its device and capture items) with other users such
   // as screenshots, which must run on the same thread.
-  // By default system audio is captured with WASAPI loopback.
+  // By default system audio and microphones are captured with WASAPI.
   explicit WgcSessionFactory(std::shared_ptr<CapturePlanner> planner,
                              AudioSourceFactory audio = nullptr);
   explicit WgcSessionFactory(std::shared_ptr<const IMonitorProvider> monitors);

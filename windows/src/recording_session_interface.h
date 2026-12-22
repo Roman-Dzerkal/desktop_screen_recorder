@@ -15,8 +15,14 @@ namespace desktop_screen_recorder {
 
 // What audio to record next to the video. Mirrors AudioOptions in
 // lib/src/models/audio_options.dart.
+// Mirrors MicrophoneSource in lib/src/models/audio_options.dart.
+struct MicrophoneOptions {
+  std::wstring device_id;  // Empty: the default microphone.
+};
+
 struct AudioCaptureOptions {
   bool system_audio = false;  // What the default output device plays.
+  std::optional<MicrophoneOptions> microphone;  // Mixed with the system audio.
 };
 
 struct RecordingOptions {

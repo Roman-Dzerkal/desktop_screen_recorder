@@ -39,13 +39,13 @@ class AudioRecordingTest : public ::testing::Test {
   }
 
   // Records the primary monitor with |audio| for |length|.
-  static RecordingSummary Record(const std::wstring& path, std::unique_ptr<IAudioSource> audio,
+  static RecordingSummary Record(const std::wstring& path, std::unique_ptr<AudioRecorder> audio,
                                  std::chrono::milliseconds length, int* errors) {
     auto device = CreateD3D11Device();
     auto encoder = std::make_unique<MfVideoEncoder>(device, false);
     IAudioSink* sink = encoder.get();
     RecordingSession session(WgcCapture::ForPrimaryMonitor(device), std::move(encoder), device,
-                             nullptr, std::make_unique<AudioRecorder>(std::move(audio)), sink);
+                             nullptr, std::move(audio), sink);
     session.Start({path, 30}, [errors](const RecorderError&) { ++*errors; }, nullptr);
     std::this_thread::sleep_for(length);
     return session.Stop();
@@ -78,7 +78,9 @@ TEST_F(AudioRecordingTest, WritesAnAacTrackAsLongAsTheVideo) {
   TempFile file(L"audio_fake.mp4");
   int errors = 0;
   const RecordingSummary summary =
-      Record(file.path(), std::make_unique<FakeAudioSource>(0.5f), 1500ms, &errors);
+      Record(file.path(),
+             std::make_unique<AudioRecorder>(std::make_unique<FakeAudioSource>(0.5f)), 1500ms,
+             &errors);
   EXPECT_EQ(errors, 0);
 
   AudioTrack track;
@@ -96,6 +98,21 @@ TEST_F(AudioRecordingTest, WritesAnAacTrackAsLongAsTheVideo) {
   Mp4Info info;
   ASSERT_TRUE(InspectMp4(file.path(), &info));
   EXPECT_EQ(info.subtype, MFVideoFormat_H264);
+}
+
+TEST_F(AudioRecordingTest, MixesSystemAudioAndMicrophoneIntoOneTrack) {
+  TempFile file(L"audio_mix.mp4");
+  std::vector<std::unique_ptr<IAudioSource>> sources;
+  sources.push_back(std::make_unique<FakeAudioSource>(0.25f));
+  sources.push_back(std::make_unique<FakeAudioSource>(0.375f));
+  int errors = 0;
+  Record(file.path(), std::make_unique<AudioRecorder>(std::move(sources)), 1s, &errors);
+  EXPECT_EQ(errors, 0);
+
+  AudioTrack track;
+  ASSERT_TRUE(ReadAudioTrack(file.path(), &track));
+  EXPECT_EQ(track.channels, 2u);
+  EXPECT_NEAR(track.samples[track.samples.size() / 2], 0.625f, 0.05f);
 }
 
 TEST_F(AudioRecordingTest, AudioStartFailureFailsTheRecording) {

@@ -9,6 +9,7 @@
 
 #include <memory>
 
+#include "src/audio_device_provider.h"
 #include "src/monitor_provider.h"
 #include "src/window_provider.h"
 #include "src/recorder_controller.h"
@@ -28,6 +29,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   DesktopScreenRecorderPlugin(std::unique_ptr<IUiDispatcher> dispatcher,
                               std::shared_ptr<const IMonitorProvider> monitors,
                               std::shared_ptr<const IWindowProvider> windows,
+                              std::shared_ptr<const IAudioDeviceProvider> audio_devices,
                               std::shared_ptr<IScreenshotTaker> screenshots,
                               RecorderController::SessionFactory session_factory);
 
@@ -50,6 +52,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
 
   void HandleGetMonitors(Result result);
   void HandleGetWindows(Result result);
+  void HandleGetAudioDevices(Result result);
   void HandleStartRecording(const flutter::EncodableValue* arguments, Result result);
   void HandleStopRecording(Result result);
   void HandleTakeScreenshot(const flutter::EncodableValue* arguments, Result result);
@@ -63,6 +66,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   std::unique_ptr<IUiDispatcher> dispatcher_;
   std::shared_ptr<const IMonitorProvider> monitors_;
   std::shared_ptr<const IWindowProvider> windows_;
+  std::shared_ptr<const IAudioDeviceProvider> audio_devices_;
   // Used only on the controller's session thread.
   std::shared_ptr<IScreenshotTaker> screenshots_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> event_sink_;
