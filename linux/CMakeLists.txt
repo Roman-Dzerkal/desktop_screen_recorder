@@ -17,25 +17,65 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/../common/webp.cmake")
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
   ${DSR_COMMON_SOURCES}
+  "src/backend.cc"
+  "src/backend.h"
+  "src/capture_source.h"
   "src/channel_codec.cc"
   "src/channel_codec.h"
   "src/channel_handler.cc"
   "src/channel_handler.h"
+  "src/cursor_overlay.cc"
+  "src/cursor_overlay.h"
+  "src/display_server.h"
+  "src/edid.cc"
+  "src/edid.h"
   "src/error_from_exception.h"
   "src/event_sink.h"
   "src/executor_thread.h"
   "src/fl_event_sink.cc"
   "src/fl_event_sink.h"
+  "src/frame_processor.h"
+  "src/gst_frame_converter.cc"
+  "src/gst_frame_converter.h"
+  "src/gst_pipeline.cc"
+  "src/gst_pipeline.h"
+  "src/gst_ptr.h"
+  "src/latest_frame_slot.cc"
+  "src/latest_frame_slot.h"
+  "src/linux_recording_session.cc"
+  "src/linux_recording_session.h"
   "src/main_context_dispatcher.cc"
   "src/main_context_dispatcher.h"
   "src/media_clock.h"
+  "src/monitor_provider.cc"
   "src/monitor_provider.h"
+  "src/openh264_encoder.cc"
+  "src/openh264_encoder.h"
+  "src/output_file.cc"
+  "src/output_file.h"
   "src/platform_types.h"
+  "src/randr_monitor_provider.cc"
+  "src/randr_monitor_provider.h"
   "src/unsupported_backend.h"
+  "src/video_encoder.h"
   "src/window_provider.h"
+  "src/x11_cursor.cc"
+  "src/x11_cursor.h"
+  "src/x11_monitor_capture.cc"
+  "src/x11_monitor_capture.h"
+  "src/x11_screen_grabber.cc"
+  "src/x11_screen_grabber.h"
+  "src/x11_session_factory.cc"
+  "src/x11_session_factory.h"
 )
 
 find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+# libgstreamer1.0-dev and libgstreamer-plugins-base1.0-dev.
+pkg_check_modules(DSR_GSTREAMER REQUIRED IMPORTED_TARGET
+  gstreamer-1.0>=1.24 gstreamer-app-1.0>=1.24 gstreamer-video-1.0>=1.24)
+# Installed together with GTK.
+pkg_check_modules(DSR_X11 REQUIRED IMPORTED_TARGET x11 xrandr xfixes xcb xcb-shm)
 
 # Settings of the plugin and of its tests.
 function(apply_plugin_settings TARGET)
@@ -44,7 +84,8 @@ function(apply_plugin_settings TARGET)
     ${DSR_COMMON_INCLUDE_DIRS}
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(${TARGET} PRIVATE
-    flutter PkgConfig::GTK desktop_screen_recorder_webp Threads::Threads)
+    flutter PkgConfig::GTK desktop_screen_recorder_webp
+    PkgConfig::DSR_GSTREAMER PkgConfig::DSR_X11 Threads::Threads)
 endfunction()
 
 # libflutter_linux_gtk.so exports an incomplete set of _Unwind_* functions. An
@@ -124,10 +165,24 @@ FetchContent_MakeAvailable(googletest)
 # sources directly into the test binary rather than using the shared library.
 add_executable(${TEST_RUNNER}
   ${DSR_COMMON_TEST_SOURCES}
+  test/acceptance_test.cc
   test/channel_handler_test.cc
+  test/cursor_overlay_test.cc
+  test/display_server_test.cc
+  test/edid_test.cc
+  test/fake_capture.h
   test/fake_providers.h
+  test/gst_frame_converter_test.cc
+  test/linux_recording_session_test.cc
   test/main_context_dispatcher_test.cc
+  test/openh264_encoder_test.cc
+  test/output_file_test.cc
+  test/temp_dir.h
   test/unsupported_backend_test.cc
+  test/video_test_utils.cc
+  test/video_test_utils.h
+  test/x11_capture_test.cc
+  test/x11_test_screen.h
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
