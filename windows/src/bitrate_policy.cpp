@@ -42,4 +42,13 @@ uint32_t BitrateFor(VideoQuality quality, uint32_t width, uint32_t height, uint3
       std::clamp<uint64_t>(bitrate, preset.min_bitrate, preset.max_bitrate));
 }
 
+uint32_t AudioBitrateFor(VideoQuality quality) {
+  switch (quality) {
+    case VideoQuality::kLow: return 96'000;
+    case VideoQuality::kMedium: return 128'000;
+    case VideoQuality::kHigh: return 192'000;
+  }
+  return 128'000;
+}
+
 }  // namespace desktop_screen_recorder

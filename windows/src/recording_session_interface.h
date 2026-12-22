@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "bitrate_policy.h"
@@ -11,6 +12,12 @@
 #include "recorder_error.h"
 
 namespace desktop_screen_recorder {
+
+// What audio to record next to the video. Mirrors AudioOptions in
+// lib/src/models/audio_options.dart.
+struct AudioCaptureOptions {
+  bool system_audio = false;  // What the default output device plays.
+};
 
 struct RecordingOptions {
   std::wstring output_path;
@@ -29,6 +36,8 @@ struct RecordingOptions {
   // software one. Off by default because some GPU drivers leak OS handles on
   // every recording.
   bool hardware_encoder = false;
+  // Used by the session factory: an AAC track if set.
+  std::optional<AudioCaptureOptions> audio;
 };
 
 struct RecordingSummary {

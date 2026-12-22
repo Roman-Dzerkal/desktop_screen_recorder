@@ -19,6 +19,10 @@ std::optional<VideoQuality> ParseVideoQuality(std::string_view name);
 // low < medium < high.
 uint32_t BitrateFor(VideoQuality quality, uint32_t width, uint32_t height, uint32_t fps);
 
+// Target AAC bitrate in bits per second: 96, 128 or 192 kbit/s for low,
+// medium and high (values the Windows AAC encoder accepts).
+uint32_t AudioBitrateFor(VideoQuality quality);
+
 }  // namespace desktop_screen_recorder
 
 #endif  // DESKTOP_SCREEN_RECORDER_BITRATE_POLICY_H_

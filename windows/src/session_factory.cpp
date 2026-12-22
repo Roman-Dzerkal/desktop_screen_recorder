@@ -1,15 +1,29 @@
 #include "session_factory.h"
 
+#include "audio_recorder.h"
 #include "mf_video_encoder.h"
 #include "recording_session.h"
+#include "wasapi_loopback_source.h"
 
 namespace desktop_screen_recorder {
 
-WgcSessionFactory::WgcSessionFactory(std::shared_ptr<CapturePlanner> planner)
-    : planner_(std::move(planner)) {}
+namespace {
+
+std::unique_ptr<IAudioSource> CreateAudioSource(const AudioCaptureOptions& options) {
+  if (!options.system_audio) {
+    throw RecorderErrorException(ErrorCode::kAudioUnavailable, "No audio source was selected.");
+  }
+  return std::make_unique<WasapiLoopbackSource>();
+}
+
+}  // namespace
+
+WgcSessionFactory::WgcSessionFactory(std::shared_ptr<CapturePlanner> planner,
+                                     AudioSourceFactory audio)
+    : planner_(std::move(planner)), audio_(audio ? std::move(audio) : CreateAudioSource) {}
 
 WgcSessionFactory::WgcSessionFactory(std::shared_ptr<const IMonitorProvider> monitors)
-    : planner_(std::make_shared<CapturePlanner>(std::move(monitors))) {}
+    : WgcSessionFactory(std::make_shared<CapturePlanner>(std::move(monitors))) {}
 
 std::unique_ptr<IRecordingSession> WgcSessionFactory::Create(const RecordingOptions& options) {
   auto device = planner_->Device();
@@ -19,9 +33,12 @@ std::unique_ptr<IRecordingSession> WgcSessionFactory::Create(const RecordingOpti
   // Software H.264 unless the caller opts in: the NVIDIA hardware encoder MFT
   // leaked ~7 OS handles per recording in the stress test, while the software
   // encoder leaks none. Software costs more CPU (about one core at 1080p60).
-  return std::make_unique<RecordingSession>(
-      std::move(plan.capture), std::make_unique<MfVideoEncoder>(device, options.hardware_encoder),
-      device, std::move(processor));
+  auto encoder = std::make_unique<MfVideoEncoder>(device, options.hardware_encoder);
+  std::unique_ptr<AudioRecorder> audio;
+  if (options.audio) audio = std::make_unique<AudioRecorder>(audio_(*options.audio));
+  IAudioSink* audio_sink = encoder.get();
+  return std::make_unique<RecordingSession>(std::move(plan.capture), std::move(encoder), device,
+                                            std::move(processor), std::move(audio), audio_sink);
 }
 
 }  // namespace desktop_screen_recorder
