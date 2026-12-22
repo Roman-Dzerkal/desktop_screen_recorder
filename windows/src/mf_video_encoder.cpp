@@ -35,6 +35,18 @@ HRESULT SetVideoFormat(IMFMediaType* type, const GUID& subtype, uint32_t width,
   return hr;
 }
 
+// Marks |type| as BT.709 studio range, how NV12 frames are converted on the GPU.
+// On the H.264 type it is also written to the stream for players.
+HRESULT SetBt709StudioRange(IMFMediaType* type) {
+  HRESULT hr = type->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+  if (SUCCEEDED(hr)) hr = type->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
+  if (SUCCEEDED(hr)) hr = type->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
+  if (SUCCEEDED(hr)) hr = type->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+  return hr;
+}
+
+bool IsNv12(PixelFormat format) { return format == PixelFormat::kNv12; }
+
 }  // namespace
 
 MfVideoEncoder::MfVideoEncoder(winrt::com_ptr<ID3D11Device> device,
@@ -56,6 +68,7 @@ VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
   fps_ = config.fps;
   bitrate_ = config.bitrate;
   audio_ = config.audio;
+  format_ = config.format;
   if (width_ == 0 || height_ == 0 || fps_ == 0 || bitrate_ == 0) {
     throw RecorderErrorException(ErrorCode::kEncoderUnavailable,
                                  "Invalid video size, frame rate or bitrate.");
@@ -135,17 +148,20 @@ HRESULT MfVideoEncoder::CreateWriter(const std::wstring& path, bool hardware) {
   if (SUCCEEDED(hr)) {
     hr = output->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
   }
+  if (SUCCEEDED(hr) && IsNv12(format_)) hr = SetBt709StudioRange(output.get());
   if (SUCCEEDED(hr)) hr = writer->AddStream(output.get(), &stream_index_);
 
   winrt::com_ptr<IMFMediaType> input;
   if (SUCCEEDED(hr)) hr = MFCreateMediaType(input.put());
   if (SUCCEEDED(hr)) {
-    hr = SetVideoFormat(input.get(), MFVideoFormat_RGB32, width_, height_, fps_);
+    hr = SetVideoFormat(input.get(), IsNv12(format_) ? MFVideoFormat_NV12 : MFVideoFormat_RGB32,
+                        width_, height_, fps_);
   }
   if (SUCCEEDED(hr)) {
     // Positive stride: rows are top-down, as in the D3D texture.
-    hr = input->SetUINT32(MF_MT_DEFAULT_STRIDE, width_ * 4);
+    hr = input->SetUINT32(MF_MT_DEFAULT_STRIDE, IsNv12(format_) ? width_ : width_ * 4);
   }
+  if (SUCCEEDED(hr) && IsNv12(format_)) hr = SetBt709StudioRange(input.get());
   if (SUCCEEDED(hr)) hr = input->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
   if (SUCCEEDED(hr)) {
     hr = writer->SetInputMediaType(stream_index_, input.get(), nullptr);
@@ -174,7 +190,7 @@ void MfVideoEncoder::EnsureStagingTexture() {
   desc.Height = height_;
   desc.MipLevels = 1;
   desc.ArraySize = 1;
-  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.Format = IsNv12(format_) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_B8G8R8A8_UNORM;
   desc.SampleDesc.Count = 1;
   desc.Usage = D3D11_USAGE_STAGING;
   desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -196,8 +212,11 @@ void MfVideoEncoder::WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
                       std::min(height_, source.Height), 1};
   context_->CopySubresourceRegion(staging_.get(), 0, 0, 0, 0, frame, 0, &box);
 
-  const DWORD stride = width_ * 4;
-  const DWORD size = stride * height_;
+  // NV12: a Y plane of width x height bytes, then the interleaved UV plane of
+  // width x height / 2 bytes, both with the same pitch. RGB32: 4 bytes a pixel.
+  const bool nv12 = IsNv12(format_);
+  const DWORD stride = nv12 ? width_ : width_ * 4;
+  const DWORD size = nv12 ? width_ * height_ * 3 / 2 : stride * height_;
   winrt::com_ptr<IMFMediaBuffer> buffer;
   CheckHresult(MFCreateMemoryBuffer(size, buffer.put()), ErrorCode::kRecordingFailed,
         "Failed to allocate a frame buffer");
@@ -208,9 +227,14 @@ void MfVideoEncoder::WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
   D3D11_MAPPED_SUBRESOURCE mapped{};
   HRESULT hr = context_->Map(staging_.get(), 0, D3D11_MAP_READ, 0, &mapped);
   if (SUCCEEDED(hr)) {
-    hr = MFCopyImage(destination, static_cast<LONG>(stride),
-                     static_cast<const BYTE*>(mapped.pData),
+    const auto* source_data = static_cast<const BYTE*>(mapped.pData);
+    hr = MFCopyImage(destination, static_cast<LONG>(stride), source_data,
                      static_cast<LONG>(mapped.RowPitch), stride, height_);
+    if (SUCCEEDED(hr) && nv12) {
+      hr = MFCopyImage(destination + stride * height_, static_cast<LONG>(stride),
+                       source_data + mapped.RowPitch * height_,
+                       static_cast<LONG>(mapped.RowPitch), stride, height_ / 2);
+    }
     context_->Unmap(staging_.get(), 0);
   }
   buffer->Unlock();

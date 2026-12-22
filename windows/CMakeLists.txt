@@ -64,6 +64,7 @@ list(APPEND PLUGIN_SOURCES
   "src/monitor_provider.cpp"
   "src/monitor_provider.h"
   "src/pcm16.h"
+  "src/pixel_format.h"
   "src/recorder_controller.cpp"
   "src/recorder_controller.h"
   "src/recorder_error.h"

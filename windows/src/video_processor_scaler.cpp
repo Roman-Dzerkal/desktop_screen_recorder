@@ -37,6 +37,36 @@ VideoSize EvenSize(VideoSize size) {
 
 }  // namespace
 
+bool CanOutputNv12(ID3D11Device* device) {
+  UINT support = 0;
+  if (FAILED(device->CheckFormatSupport(DXGI_FORMAT_NV12, &support)) ||
+      !(support & D3D11_FORMAT_SUPPORT_RENDER_TARGET)) {
+    return false;
+  }
+  winrt::com_ptr<ID3D11Device> owned;
+  owned.copy_from(device);
+  auto video_device = owned.try_as<ID3D11VideoDevice>();
+  winrt::com_ptr<ID3D11DeviceContext> context;
+  device->GetImmediateContext(context.put());
+  if (!video_device || !context.try_as<ID3D11VideoContext1>()) return false;
+
+  D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
+  content.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+  content.InputWidth = content.OutputWidth = 64;
+  content.InputHeight = content.OutputHeight = 64;
+  content.InputFrameRate = {1, 1};
+  content.OutputFrameRate = {1, 1};
+  content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_QUALITY;
+  winrt::com_ptr<ID3D11VideoProcessorEnumerator> enumerator;
+  UINT input = 0;
+  UINT output = 0;
+  return SUCCEEDED(video_device->CreateVideoProcessorEnumerator(&content, enumerator.put())) &&
+         SUCCEEDED(enumerator->CheckVideoProcessorFormat(DXGI_FORMAT_B8G8R8A8_UNORM, &input)) &&
+         SUCCEEDED(enumerator->CheckVideoProcessorFormat(DXGI_FORMAT_NV12, &output)) &&
+         (input & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) &&
+         (output & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT);
+}
+
 VideoProcessorScaler::VideoProcessorScaler(winrt::com_ptr<ID3D11Device> device,
                                            VideoSize output, std::optional<FrameRect> crop,
                                            PixelFormat format)

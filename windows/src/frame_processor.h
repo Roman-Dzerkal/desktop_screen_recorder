@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "pixel_format.h"
 #include "video_encoder.h"
 
 namespace desktop_screen_recorder {
@@ -16,11 +17,6 @@ struct FrameRect {
   uint32_t width;
   uint32_t height;
 };
-
-// Pixel format of the frames a processor returns.
-// kNv12: 8-bit 4:2:0 YCbCr, BT.709 studio range (Y 16..235), what H.264
-// encoders take. Its width and height are even.
-enum class PixelFormat { kBgra, kNv12 };
 
 // Turns a captured BGRA frame into a frame of the video size and format:
 // crops, scales, letterboxes and converts on the GPU as needed. Used from a

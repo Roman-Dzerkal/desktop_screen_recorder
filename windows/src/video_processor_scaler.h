@@ -22,6 +22,10 @@ namespace desktop_screen_recorder {
 // ratio, centered, with black bars where it does not fill the output.
 // With PixelFormat::kNv12 the same pass converts to NV12 (BT.709, studio
 // range) and the output size is rounded down to even.
+// Whether |device| can convert BGRA frames to NV12 with VideoProcessorScaler.
+// False on GPUs without a video processor (e.g. WARP) or NV12 output.
+bool CanOutputNv12(ID3D11Device* device);
+
 class VideoProcessorScaler final : public IFrameProcessor {
  public:
   // Throws RecorderErrorException(kEncoderUnavailable) if the device has no

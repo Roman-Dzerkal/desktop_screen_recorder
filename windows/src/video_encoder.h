@@ -8,6 +8,7 @@
 #include <string>
 
 #include "audio_sink.h"
+#include "pixel_format.h"
 
 namespace desktop_screen_recorder {
 
@@ -18,6 +19,7 @@ struct VideoEncoderConfig {
   uint32_t fps;
   uint32_t bitrate;  // Target bits per second; must be positive.
   std::optional<AudioStreamConfig> audio;  // No audio track if empty.
+  PixelFormat format = PixelFormat::kBgra;  // Of the frames WriteFrame gets.
 };
 
 struct VideoSize {
@@ -25,7 +27,8 @@ struct VideoSize {
   uint32_t height;
 };
 
-// Encodes BGRA frames into a video file.
+// Encodes frames (BGRA or NV12, see VideoEncoderConfig::format) into a video
+// file.
 class IVideoEncoder {
  public:
   virtual ~IVideoEncoder() = default;
@@ -35,7 +38,7 @@ class IVideoEncoder {
   // Throws RecorderErrorException.
   virtual VideoSize Open(const VideoEncoderConfig& config) = 0;
 
-  // Encodes a BGRA frame. Times are in 100 ns units from the start of the
+  // Encodes a frame in the configured format. Times are in 100 ns units from the start of the
   // video. Frames larger than the video size are cropped.
   // Throws RecorderErrorException.
   virtual void WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
