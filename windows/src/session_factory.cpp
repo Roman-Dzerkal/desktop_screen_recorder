@@ -1,5 +1,6 @@
 #include "session_factory.h"
 
+#include "audio_file_writer_factory.h"
 #include "audio_recorder.h"
 #include "mf_video_encoder.h"
 #include "recording_session.h"
@@ -41,9 +42,14 @@ std::unique_ptr<IRecordingSession> WgcSessionFactory::Create(const RecordingOpti
   auto encoder = std::make_unique<MfVideoEncoder>(device, options.hardware_encoder);
   std::unique_ptr<AudioRecorder> audio;
   if (options.audio) audio = std::make_unique<AudioRecorder>(audio_(*options.audio));
+  std::unique_ptr<IAudioFileWriter> audio_file;
+  if (options.audio && !options.audio->separate_audio_path.empty()) {
+    audio_file = CreateAudioFileWriter(options.audio->separate_audio_path);
+  }
   IAudioSink* audio_sink = encoder.get();
   return std::make_unique<RecordingSession>(std::move(plan.capture), std::move(encoder), device,
-                                            std::move(processor), std::move(audio), audio_sink);
+                                            std::move(processor), std::move(audio), audio_sink,
+                                            std::move(audio_file));
 }
 
 }  // namespace desktop_screen_recorder

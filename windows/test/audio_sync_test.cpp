@@ -12,6 +12,7 @@
 #include <memory>
 #include <thread>
 
+#include "src/audio_file_writer_factory.h"
 #include "src/audio_recorder.h"
 #include "src/d3d11_device.h"
 #include "src/mf_video_encoder.h"
@@ -40,12 +41,13 @@ class AudioRecordingTest : public ::testing::Test {
 
   // Records the primary monitor with |audio| for |length|.
   static RecordingSummary Record(const std::wstring& path, std::unique_ptr<AudioRecorder> audio,
-                                 std::chrono::milliseconds length, int* errors) {
+                                 std::chrono::milliseconds length, int* errors,
+                                 std::unique_ptr<IAudioFileWriter> audio_file = nullptr) {
     auto device = CreateD3D11Device();
     auto encoder = std::make_unique<MfVideoEncoder>(device, false);
     IAudioSink* sink = encoder.get();
     RecordingSession session(WgcCapture::ForPrimaryMonitor(device), std::move(encoder), device,
-                             nullptr, std::move(audio), sink);
+                             nullptr, std::move(audio), sink, std::move(audio_file));
     session.Start({path, 30}, [errors](const RecorderError&) { ++*errors; }, nullptr);
     std::this_thread::sleep_for(length);
     return session.Stop();
@@ -113,6 +115,47 @@ TEST_F(AudioRecordingTest, MixesSystemAudioAndMicrophoneIntoOneTrack) {
   ASSERT_TRUE(ReadAudioTrack(file.path(), &track));
   EXPECT_EQ(track.channels, 2u);
   EXPECT_NEAR(track.samples[track.samples.size() / 2], 0.625f, 0.05f);
+}
+
+TEST_F(AudioRecordingTest, WritesTheSameTrackToASeparateFile) {
+  for (const wchar_t* name : {L"separate_track.m4a", L"separate_track.wav"}) {
+    TempFile video(L"separate_track.mp4");
+    TempFile audio(name);
+    int errors = 0;
+    const RecordingSummary summary =
+        Record(video.path(),
+               std::make_unique<AudioRecorder>(std::make_unique<FakeAudioSource>(0.5f)), 1500ms,
+               &errors, CreateAudioFileWriter(audio.path()));
+    EXPECT_EQ(errors, 0);
+
+    AudioTrack in_video, separate;
+    ASSERT_TRUE(ReadAudioTrack(video.path(), &in_video));
+    ASSERT_TRUE(ReadAudioTrack(audio.path(), &separate)) << audio.path();
+    EXPECT_EQ(separate.sample_rate, 48000u);
+    EXPECT_EQ(separate.channels, 2u);
+    EXPECT_NEAR(separate.duration_hns / 1e7, summary.duration_hns / 1e7, 0.1);
+    EXPECT_NEAR(separate.duration_hns / 1e7, in_video.duration_hns / 1e7, 0.1);
+    EXPECT_NEAR(separate.samples[separate.samples.size() / 2], 0.5f, 0.05f);
+  }
+}
+
+TEST_F(AudioRecordingTest, UnwritableSeparateFileFailsTheStart) {
+  TempFile video(L"separate_fail.mp4");
+  wchar_t dir[MAX_PATH];
+  GetTempPathW(MAX_PATH, dir);
+  auto device = CreateD3D11Device();
+  auto encoder = std::make_unique<MfVideoEncoder>(device, false);
+  IAudioSink* sink = encoder.get();
+  RecordingSession session(
+      WgcCapture::ForPrimaryMonitor(device), std::move(encoder), device, nullptr,
+      std::make_unique<AudioRecorder>(std::make_unique<FakeAudioSource>(0.5f)), sink,
+      CreateAudioFileWriter(std::wstring(dir) + L"dsr_no_such_directory\\audio.wav"));
+  try {
+    session.Start({video.path(), 30}, nullptr, nullptr);
+    FAIL() << "Start() should have thrown";
+  } catch (const RecorderErrorException& e) {
+    EXPECT_EQ(e.error().code, ErrorCode::kInvalidOutputPath) << e.error().message;
+  }
 }
 
 TEST_F(AudioRecordingTest, AudioStartFailureFailsTheRecording) {

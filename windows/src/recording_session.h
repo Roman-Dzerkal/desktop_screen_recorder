@@ -17,8 +17,10 @@
 #include <string>
 #include <thread>
 
+#include "audio_file_writer.h"
 #include "audio_recorder.h"
 #include "audio_sink.h"
+#include "audio_sink_fanout.h"
 #include "capture_source.h"
 #include "frame_processor.h"
 #include "latest_frame_slot.h"
@@ -41,13 +43,15 @@ class RecordingSession final : public IRecordingSession {
   // |processor| turns captured frames into video frames; null passes them
   // through at the capture size. With |audio|, the track is written to
   // |audio_sink|, usually the encoder itself, which must then also accept
-  // VideoEncoderConfig::audio.
+  // VideoEncoderConfig::audio. With |audio_file| the same track is also
+  // written to that file, opened and finalized with the video.
   RecordingSession(std::unique_ptr<ICaptureSource> capture,
                    std::unique_ptr<IVideoEncoder> encoder,
                    winrt::com_ptr<ID3D11Device> device,
                    std::unique_ptr<IFrameProcessor> processor = nullptr,
                    std::unique_ptr<AudioRecorder> audio = nullptr,
-                   IAudioSink* audio_sink = nullptr);
+                   IAudioSink* audio_sink = nullptr,
+                   std::unique_ptr<IAudioFileWriter> audio_file = nullptr);
 
   // Stops without finalizing if still running.
   ~RecordingSession() override;
@@ -69,9 +73,11 @@ class RecordingSession final : public IRecordingSession {
 
   std::unique_ptr<ICaptureSource> capture_;
   std::unique_ptr<IVideoEncoder> encoder_;
-  // After |encoder_|: destroyed first, so it stops writing to it.
-  std::unique_ptr<AudioRecorder> audio_;
+  std::unique_ptr<IAudioFileWriter> audio_file_;
   IAudioSink* audio_sink_ = nullptr;
+  std::optional<AudioSinkFanout> fanout_;  // To |audio_sink_| and |audio_file_|.
+  // After the sinks: destroyed first, so it stops writing to them.
+  std::unique_ptr<AudioRecorder> audio_;
   std::unique_ptr<IFrameProcessor> processor_;
   winrt::com_ptr<ID3D11Device> device_;
   std::unique_ptr<LatestFrameSlot> slot_;

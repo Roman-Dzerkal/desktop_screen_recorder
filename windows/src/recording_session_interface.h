@@ -23,6 +23,9 @@ struct MicrophoneOptions {
 struct AudioCaptureOptions {
   bool system_audio = false;  // What the default output device plays.
   std::optional<MicrophoneOptions> microphone;  // Mixed with the system audio.
+  // Also write the mixed track to this .m4a (AAC) or .wav (PCM) file; empty:
+  // no separate file.
+  std::wstring separate_audio_path;
 };
 
 struct RecordingOptions {

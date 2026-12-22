@@ -17,11 +17,13 @@ RecordingSession::RecordingSession(std::unique_ptr<ICaptureSource> capture,
                                    winrt::com_ptr<ID3D11Device> device,
                                    std::unique_ptr<IFrameProcessor> processor,
                                    std::unique_ptr<AudioRecorder> audio,
-                                   IAudioSink* audio_sink)
+                                   IAudioSink* audio_sink,
+                                   std::unique_ptr<IAudioFileWriter> audio_file)
     : capture_(std::move(capture)),
       encoder_(std::move(encoder)),
-      audio_(std::move(audio)),
+      audio_file_(std::move(audio_file)),
       audio_sink_(audio_sink),
+      audio_(std::move(audio)),
       processor_(std::move(processor)),
       device_(std::move(device)) {
   if (!processor_) {
@@ -49,6 +51,10 @@ void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_er
   video_size_ = encoder_->Open(
       {options.output_path, output.width, output.height, fps_,
        BitrateFor(options.quality, output.width, output.height, fps_), audio_config});
+  if (audio_ && audio_file_) {
+    audio_file_->Open(*audio_config);
+    fanout_.emplace(std::vector<IAudioSink*>{audio_sink_, audio_file_.get()});
+  }
 
   capture_->Start(
       [this](const CapturedFrame& frame) {
@@ -70,7 +76,7 @@ void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_er
   const auto start = std::chrono::steady_clock::now();
   if (audio_) {
     try {
-      audio_->Start(audio_sink_, start_hns, [this](const RecorderError& error) { Fail(error); });
+      audio_->Start(fanout_ ? static_cast<IAudioSink*>(&*fanout_) : audio_sink_, start_hns, [this](const RecorderError& error) { Fail(error); });
     } catch (...) {
       capture_->Stop();
       throw;
@@ -96,10 +102,22 @@ RecordingSummary RecordingSession::Stop() {
       error = e.error();
     }
   }
-  audio_.reset();  // Nothing writes to the encoder after this.
+  audio_.reset();  // Nothing writes to the encoder or the audio file after this.
+  if (!error && audio_file_) {
+    try {
+      audio_file_->Finalize();
+    } catch (const RecorderErrorException& e) {
+      error = e.error();
+    }
+    audio_file_.reset();
+  }
   if (error) {
     try {
-      encoder_->Finalize();  // Best effort: release the file.
+      if (audio_file_) audio_file_->Finalize();  // Best effort: release the files.
+    } catch (const RecorderErrorException&) {
+    }
+    try {
+      encoder_->Finalize();
     } catch (const RecorderErrorException&) {
     }
     throw RecorderErrorException(*error);

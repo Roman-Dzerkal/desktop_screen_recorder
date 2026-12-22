@@ -7,14 +7,9 @@
 #include <optional>
 #include <string>
 
-namespace desktop_screen_recorder {
+#include "audio_sink.h"
 
-// An AAC track next to the video. Input is 32-bit float PCM.
-struct AudioStreamConfig {
-  uint32_t sample_rate;  // 44100 or 48000.
-  uint32_t channels;     // 1 or 2.
-  uint32_t bitrate;      // 96000, 128000, 160000 or 192000.
-};
+namespace desktop_screen_recorder {
 
 struct VideoEncoderConfig {
   std::wstring output_path;

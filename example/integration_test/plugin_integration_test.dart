@@ -190,16 +190,30 @@ void main() {
     expect(result.duration.inMilliseconds, closeTo(1000, 300));
     expect(result.audioPath, isNull);
     expect(File(path).lengthSync(), greaterThan(0));
+  });
 
-    // Not implemented yet.
-    await expectLater(
-      recorder.startRecording(RecordingOptions(
+  testWidgets('also saves the audio track to a separate file',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    for (final extension in ['m4a', 'wav']) {
+      final path = '${directory.path}\\separate_$extension.mp4';
+      final audioPath = '${directory.path}\\separate.$extension';
+      await recorder.startRecording(RecordingOptions(
         outputPath: path,
-        audio: AudioOptions(systemAudio: true, separateAudioPath: '${directory.path}\\a.wav'),
-      )),
-      throwsA(isA<RecorderException>()
-          .having((e) => e.code, 'code', RecorderErrorCode.audioUnavailable)),
-    );
+        audio: AudioOptions(systemAudio: true, separateAudioPath: audioPath),
+      ));
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final result = await recorder.stopRecording();
+      expect(result.audioPath, audioPath);
+      expect(File(path).lengthSync(), greaterThan(0));
+      if (extension == 'wav') {
+        // 48 kHz stereo 16-bit after a 44-byte header, as long as the video.
+        final seconds = (File(audioPath).lengthSync() - 44) / (48000 * 2 * 2);
+        expect(seconds * 1000, closeTo(result.duration.inMilliseconds, 100));
+      } else {
+        expect(File(audioPath).lengthSync(), greaterThan(0));
+      }
+    }
   });
 
   testWidgets('lists microphones and records one mixed with the system audio',
