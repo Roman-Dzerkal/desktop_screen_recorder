@@ -21,11 +21,18 @@ enum class RecordingState { kIdle, kStarting, kRecording, kStopping, kError };
 // Name sent to Dart. Must match the Dart enum.
 const char* RecordingStateName(RecordingState state);
 
+// Mirrors RecordingEndReason in lib/src/enums/recording_end_reason.dart.
+enum class EndReason { kStopRequested, kSourceClosed };
+
+// Name sent to Dart. Must match the Dart enum.
+const char* EndReasonName(EndReason reason);
+
 struct RecordingResult {
   std::wstring path;
   uint32_t width;
   uint32_t height;
   int64_t duration_hns;
+  EndReason end_reason = EndReason::kStopRequested;
 };
 
 // Owns the recorder state machine and enforces one session at a time:
@@ -33,7 +40,9 @@ struct RecordingResult {
 //   idle/error --Start--> starting --> recording --Stop--> stopping --> idle
 //
 // A failed start or stop, or a failure while recording, moves to error;
-// a new recording can be started from there. Session work runs on a
+// a new recording can be started from there. When the recorded monitor or
+// window goes away, the recording finishes on its own: recording -> stopping
+// -> idle, with the file finalized. Session work runs on a
 // background thread, so callbacks are invoked from background threads.
 class RecorderController {
  public:
@@ -46,11 +55,16 @@ class RecorderController {
   // held: it must not call back into the controller.
   using StateListener =
       std::function<void(RecordingState state, const RecorderError* async_error)>;
+  // Called for every finalized recording, whether stopped by Stop() or
+  // because its source was closed, after the state is idle. Not called with
+  // the state lock held.
+  using FinishedListener = std::function<void(const RecordingResult& result)>;
   using StartCallback = std::function<void(std::optional<RecorderError> error)>;
   using StopCallback =
       std::function<void(std::variant<RecordingResult, RecorderError> outcome)>;
 
-  RecorderController(SessionFactory factory, StateListener listener);
+  RecorderController(SessionFactory factory, StateListener listener,
+                     FinishedListener on_finished = nullptr);
 
   // Stops an active recording (best effort) and waits for background work.
   ~RecorderController();
@@ -71,14 +85,19 @@ class RecorderController {
   void SetStateLocked(RecordingState state,
                       const RecorderError* async_error = nullptr);
   void OnSessionError(uint64_t generation, const RecorderError& error);
+  void OnSourceClosed(uint64_t generation);
+  // Finalizes the session on the executor thread and moves to idle or error.
+  std::variant<RecordingResult, RecorderError> FinishSession(EndReason reason);
   void DiscardSession();
 
   SessionFactory factory_;
   StateListener listener_;
+  FinishedListener on_finished_;
 
   mutable std::mutex mutex_;
   RecordingState state_ = RecordingState::kIdle;
   uint64_t generation_ = 0;  // Identifies the current session's callbacks.
+  bool close_pending_ = false;  // The source closed while starting.
 
   // Touched only on the executor thread.
   std::unique_ptr<IRecordingSession> session_;

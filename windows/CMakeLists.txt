@@ -56,13 +56,16 @@ list(APPEND PLUGIN_SOURCES
   "src/wgc_capture.h"
   "src/win32_monitor_provider.cpp"
   "src/win32_monitor_provider.h"
+  "src/win32_window_provider.cpp"
+  "src/win32_window_provider.h"
   "src/window_ui_dispatcher.cpp"
   "src/window_ui_dispatcher.h"
+  "src/window_provider.h"
 )
 
 # System libraries used by the native recorder (Direct3D 11, WinRT,
 # Media Foundation).
-set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid)
+set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid dwmapi)
 
 # C++/WinRT needs C++20: in C++17 mode it falls back to <experimental/coroutine>,
 # which recent MSVC versions reject.
@@ -139,6 +142,7 @@ add_executable(${TEST_RUNNER}
   test/desktop_screen_recorder_plugin_test.cpp
   test/fake_monitor_provider.h
   test/fake_recording_session.h
+  test/fake_window_provider.h
   test/mf_video_encoder_test.cpp
   test/monitor_provider_test.cpp
   test/recorder_controller_test.cpp
@@ -146,8 +150,10 @@ add_executable(${TEST_RUNNER}
   test/resolution_policy_test.cpp
   test/session_factory_test.cpp
   test/test_utils.h
+  test/test_window.h
   test/video_processor_scaler_test.cpp
   test/wgc_capture_test.cpp
+  test/window_capture_test.cpp
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})

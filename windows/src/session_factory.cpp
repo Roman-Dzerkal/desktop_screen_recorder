@@ -12,18 +12,17 @@
 
 namespace desktop_screen_recorder {
 
-MonitorSessionFactory::MonitorSessionFactory(
+WgcSessionFactory::WgcSessionFactory(
     std::shared_ptr<const IMonitorProvider> monitors)
     : monitors_(std::move(monitors)) {}
 
-std::unique_ptr<IRecordingSession> MonitorSessionFactory::Create(
+std::unique_ptr<IRecordingSession> WgcSessionFactory::Create(
     const RecordingOptions& options) {
   auto device = Device();
   const CaptureOptions capture_options{options.show_cursor, options.show_border};
   CapturePlan plan = std::visit(
       [&](const auto& target) { return Plan(target, device, capture_options); }, options.source);
-  auto processor = CreateProcessor(device, {plan.capture->width(), plan.capture->height()},
-                                   plan.crop, options.resolution);
+  auto processor = CreateProcessor(device, plan, options.resolution);
   // Software H.264 unless the caller opts in: the NVIDIA hardware encoder MFT
   // leaked ~7 OS handles per recording in the stress test, while the software
   // encoder leaks none. Software costs more CPU (about one core at 1080p60).
@@ -32,14 +31,26 @@ std::unique_ptr<IRecordingSession> MonitorSessionFactory::Create(
       device, std::move(processor));
 }
 
-MonitorSessionFactory::CapturePlan MonitorSessionFactory::Plan(
+WgcSessionFactory::CapturePlan WgcSessionFactory::Plan(
     const MonitorTarget& target, winrt::com_ptr<ID3D11Device> device,
     const CaptureOptions& options) {
   const MonitorInfo monitor = ResolveMonitor(*monitors_, target.monitor_id);
   return {WgcCapture::ForItem(std::move(device), Item(monitor), options), std::nullopt};
 }
 
-MonitorSessionFactory::CapturePlan MonitorSessionFactory::Plan(
+WgcSessionFactory::CapturePlan WgcSessionFactory::Plan(const WindowTarget& target,
+                                                       winrt::com_ptr<ID3D11Device> device,
+                                                       const CaptureOptions& options) {
+  CapturePlan plan{WgcCapture::ForItem(std::move(device), Item(target.window), options, target.window),
+                   std::nullopt, /*resizable=*/true};
+  if (plan.capture->width() < 2 || plan.capture->height() < 2) {
+    throw RecorderErrorException(ErrorCode::kWindowNotFound,
+                                 "The window has no visible content to record.");
+  }
+  return plan;
+}
+
+WgcSessionFactory::CapturePlan WgcSessionFactory::Plan(
     const RegionTarget& target, winrt::com_ptr<ID3D11Device> device,
     const CaptureOptions& options) {
   const MonitorInfo monitor = ResolveMonitor(*monitors_, target.monitor_id);
@@ -58,21 +69,22 @@ MonitorSessionFactory::CapturePlan MonitorSessionFactory::Plan(
   return {WgcCapture::ForItem(std::move(device), Item(monitor), options), rect};
 }
 
-std::unique_ptr<IFrameProcessor> MonitorSessionFactory::CreateProcessor(
-    winrt::com_ptr<ID3D11Device> device, VideoSize capture, std::optional<FrameRect> crop,
-    VideoResolution resolution) {
+std::unique_ptr<IFrameProcessor> WgcSessionFactory::CreateProcessor(
+    winrt::com_ptr<ID3D11Device> device, const CapturePlan& plan, VideoResolution resolution) {
+  const VideoSize capture{plan.capture->width(), plan.capture->height()};
+  const std::optional<FrameRect>& crop = plan.crop;
   const VideoSize content = crop ? VideoSize{crop->width, crop->height} : capture;
   const VideoSize output = FitResolution(content.width, content.height, resolution);
   const bool whole_frame =
       !crop || (crop->x == 0 && crop->y == 0 && crop->width == capture.width &&
                 crop->height == capture.height);
-  if (whole_frame && output.width == capture.width && output.height == capture.height) {
+  if (!plan.resizable && whole_frame && output.width == capture.width && output.height == capture.height) {
     return std::make_unique<PassthroughProcessor>(output);
   }
   return std::make_unique<VideoProcessorScaler>(std::move(device), output, crop);
 }
 
-winrt::com_ptr<ID3D11Device> MonitorSessionFactory::Device() {
+winrt::com_ptr<ID3D11Device> WgcSessionFactory::Device() {
   // Recreate after a GPU reset or driver update ("device removed").
   if (!device_ || device_->GetDeviceRemovedReason() != S_OK) {
     device_ = CreateD3D11Device();
@@ -80,7 +92,7 @@ winrt::com_ptr<ID3D11Device> MonitorSessionFactory::Device() {
   return device_;
 }
 
-winrt::Windows::Graphics::Capture::GraphicsCaptureItem MonitorSessionFactory::Item(
+winrt::Windows::Graphics::Capture::GraphicsCaptureItem WgcSessionFactory::Item(
     const MonitorInfo& monitor) {
   // A different handle for the same device name means the display layout
   // changed and the old item may capture nothing.
@@ -90,6 +102,17 @@ winrt::Windows::Graphics::Capture::GraphicsCaptureItem MonitorSessionFactory::It
     it = items_.insert_or_assign(monitor.id, CachedItem{monitor.handle, item}).first;
   }
   return it->second.item;
+}
+
+winrt::Windows::Graphics::Capture::GraphicsCaptureItem WgcSessionFactory::Item(HWND window) {
+  for (auto it = window_items_.begin(); it != window_items_.end();) {
+    it = IsWindow(it->first) ? std::next(it) : window_items_.erase(it);
+  }
+  auto it = window_items_.find(window);
+  if (it == window_items_.end()) {
+    it = window_items_.emplace(window, WgcCapture::CreateItemForWindow(window)).first;
+  }
+  return it->second;
 }
 
 }  // namespace desktop_screen_recorder

@@ -41,9 +41,9 @@ std::unique_ptr<WgcCapture> WgcCapture::ForPrimaryMonitor(
 
 std::unique_ptr<WgcCapture> WgcCapture::ForItem(
     winrt::com_ptr<ID3D11Device> device, wgc::GraphicsCaptureItem item,
-    CaptureOptions options) {
+    CaptureOptions options, HWND window) {
   return std::unique_ptr<WgcCapture>(
-      new WgcCapture(std::move(device), std::move(item), options));
+      new WgcCapture(std::move(device), std::move(item), options, window));
 }
 
 wgc::GraphicsCaptureItem WgcCapture::CreateItemForMonitor(HMONITOR monitor) {
@@ -73,11 +73,39 @@ wgc::GraphicsCaptureItem WgcCapture::CreateItemForMonitor(HMONITOR monitor) {
   return item;
 }
 
+wgc::GraphicsCaptureItem WgcCapture::CreateItemForWindow(HWND window) {
+  if (!IsSupported()) {
+    throw RecorderErrorException(
+        ErrorCode::kUnsupportedPlatform,
+        "Windows Graphics Capture requires Windows 10 version 1903 or later.");
+  }
+  if (!window || !IsWindow(window)) {
+    throw RecorderErrorException(ErrorCode::kWindowNotFound, "The window does not exist.");
+  }
+  wgc::GraphicsCaptureItem item{nullptr};
+  HRESULT hr = E_FAIL;
+  try {
+    auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem,
+                                                 IGraphicsCaptureItemInterop>();
+    hr = interop->CreateForWindow(window, winrt::guid_of<wgc::GraphicsCaptureItem>(),
+                                  winrt::put_abi(item));
+  } catch (const winrt::hresult_error& e) {
+    hr = e.code();
+  }
+  if (FAILED(hr) || !item) {
+    // Child windows, invisible and some system windows cannot be captured.
+    throw RecorderErrorException(ErrorCode::kWindowNotFound,
+                                 "The window cannot be captured.", hr);
+  }
+  return item;
+}
+
 WgcCapture::WgcCapture(winrt::com_ptr<ID3D11Device> device,
-                       wgc::GraphicsCaptureItem item, CaptureOptions options)
+                       wgc::GraphicsCaptureItem item, CaptureOptions options, HWND window)
     : device_(std::move(device)),
       item_(std::move(item)),
       options_(options),
+      window_(window),
       size_(item_.Size()) {}
 
 WgcCapture::~WgcCapture() { Stop(); }
@@ -88,19 +116,21 @@ uint32_t WgcCapture::height() const {
   return static_cast<uint32_t>(size_.Height);
 }
 
-void WgcCapture::Start(FrameHandler on_frame, ErrorHandler on_error) {
+void WgcCapture::Start(FrameHandler on_frame, ErrorHandler on_error, ClosedHandler on_closed) {
   {
     std::lock_guard lock(callback_mutex_);
     on_frame_ = std::move(on_frame);
     on_error_ = std::move(on_error);
+    on_closed_ = std::move(on_closed);
     running_ = true;
   }
   try {
     // Free-threaded: frames arrive on a worker thread, not the Flutter UI
     // thread, and do not need a dispatcher queue.
+    winrt_device_ = CreateWinrtDevice(device_.get());
+    pool_size_ = size_;
     pool_ = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
-        CreateWinrtDevice(device_.get()),
-        DirectXPixelFormat::B8G8R8A8UIntNormalized, kFramePoolBuffers, size_);
+        winrt_device_, DirectXPixelFormat::B8G8R8A8UIntNormalized, kFramePoolBuffers, pool_size_);
     frame_arrived_ = pool_.FrameArrived(winrt::auto_revoke,
                                         {this, &WgcCapture::OnFrameArrived});
     item_closed_ =
@@ -108,6 +138,10 @@ void WgcCapture::Start(FrameHandler on_frame, ErrorHandler on_error) {
     session_ = pool_.CreateCaptureSession(item_);
     ApplyOptions();
     session_.StartCapture();
+    if (window_) {
+      watcher_stop_ = false;
+      watcher_ = std::thread(&WgcCapture::WatchWindow, this);
+    }
   } catch (const winrt::hresult_error& e) {
     Stop();
     throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
@@ -138,12 +172,21 @@ void WgcCapture::ApplyOptions() {
 }
 
 void WgcCapture::Stop() {
+  if (watcher_.joinable()) {
+    {
+      std::lock_guard lock(watcher_mutex_);
+      watcher_stop_ = true;
+    }
+    watcher_wake_.notify_all();
+    watcher_.join();
+  }
   {
     // Waits for an in-flight handler; none runs after this block.
     std::lock_guard lock(callback_mutex_);
     running_ = false;
     on_frame_ = nullptr;
     on_error_ = nullptr;
+    on_closed_ = nullptr;
   }
   frame_arrived_.revoke();
   item_closed_.revoke();
@@ -174,8 +217,19 @@ void WgcCapture::OnFrameArrived(const wgc::Direct3D11CaptureFramePool& pool,
                            static_cast<uint32_t>(content.Width),
                            static_cast<uint32_t>(content.Height)};
 
-    std::lock_guard lock(callback_mutex_);
-    if (running_ && on_frame_) on_frame_(captured);
+    {
+      std::lock_guard lock(callback_mutex_);
+      if (running_ && on_frame_) on_frame_(captured);
+    }
+
+    // A resized window: new frames should have its new size. Recreating the
+    // pool from its own callback is the documented pattern.
+    if (content.Width > 0 && content.Height > 0 &&
+        (content.Width != pool_size_.Width || content.Height != pool_size_.Height)) {
+      pool_size_ = content;
+      pool.Recreate(winrt_device_, DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                    kFramePoolBuffers, pool_size_);
+    }
   } catch (const winrt::hresult_error& e) {
     ReportError({ErrorCode::kRecordingFailed,
                  "Failed to read a captured frame: " +
@@ -186,8 +240,32 @@ void WgcCapture::OnFrameArrived(const wgc::Direct3D11CaptureFramePool& pool,
 
 void WgcCapture::OnItemClosed(const wgc::GraphicsCaptureItem&,
                               const winrt::Windows::Foundation::IInspectable&) {
-  ReportError({ErrorCode::kCaptureUnavailable,
-               "The captured monitor is no longer available.", std::nullopt});
+  ReportClosed();
+}
+
+void WgcCapture::WatchWindow() {
+  std::unique_lock lock(watcher_mutex_);
+  while (!watcher_wake_.wait_for(lock, std::chrono::milliseconds(100),
+                                 [this] { return watcher_stop_; })) {
+    if (!IsWindow(window_)) {
+      lock.unlock();
+      ReportClosed();
+      return;
+    }
+  }
+}
+
+void WgcCapture::ReportClosed() {
+  std::lock_guard lock(callback_mutex_);
+  if (!running_) return;
+  if (on_closed_) {
+    // Once only, and no frames after it.
+    running_ = false;
+    on_closed_();
+  } else if (on_error_) {
+    on_error_({ErrorCode::kCaptureUnavailable,
+               "The captured monitor or window is no longer available.", std::nullopt});
+  }
 }
 
 void WgcCapture::ReportError(const RecorderError& error) {

@@ -11,7 +11,9 @@
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 
 #include <memory>
+#include <condition_variable>
 #include <mutex>
+#include <thread>
 
 #include "capture_source.h"
 
@@ -27,7 +29,9 @@ struct CaptureOptions {
   bool show_border = true;
 };
 
-// Captures a monitor with Windows Graphics Capture (Windows 10 1903+).
+// Captures a monitor or a window with Windows Graphics Capture (Windows 10
+// 1903+). When a captured window is resized, the frame pool follows its
+// size, so frames always hold the whole window.
 class WgcCapture final : public ICaptureSource {
  public:
   // Whether Windows Graphics Capture is available on this system.
@@ -41,11 +45,19 @@ class WgcCapture final : public ICaptureSource {
   static winrt::Windows::Graphics::Capture::GraphicsCaptureItem
   CreateItemForMonitor(HMONITOR monitor);
 
-  // Creates a capture of |item| that renders into |device|.
+  // Creates the capture item for a top-level window. Throws
+  // RecorderErrorException(kWindowNotFound) if the window does not exist or
+  // cannot be captured.
+  static winrt::Windows::Graphics::Capture::GraphicsCaptureItem
+  CreateItemForWindow(HWND window);
+
+  // Creates a capture of |item| that renders into |device|. Pass the
+  // |window| an item was created for: WGC does not always raise Closed for a
+  // destroyed window, so the capture also checks that it still exists.
   static std::unique_ptr<WgcCapture> ForItem(
       winrt::com_ptr<ID3D11Device> device,
       winrt::Windows::Graphics::Capture::GraphicsCaptureItem item,
-      CaptureOptions options = {});
+      CaptureOptions options = {}, HWND window = nullptr);
 
   // Convenience for tests: a new item for the primary monitor.
   // Throws RecorderErrorException on failure.
@@ -59,13 +71,17 @@ class WgcCapture final : public ICaptureSource {
 
   uint32_t width() const override;
   uint32_t height() const override;
-  void Start(FrameHandler on_frame, ErrorHandler on_error) override;
+  void Start(FrameHandler on_frame, ErrorHandler on_error, ClosedHandler on_closed) override;
   void Stop() override;
 
  private:
   WgcCapture(winrt::com_ptr<ID3D11Device> device,
              winrt::Windows::Graphics::Capture::GraphicsCaptureItem item,
-             CaptureOptions options);
+             CaptureOptions options, HWND window);
+
+  // Polls |window_| until it is gone or the capture stops.
+  void WatchWindow();
+  void ReportClosed();
 
   // Applies |options_| to |session_| before capture starts.
   void ApplyOptions();
@@ -81,7 +97,12 @@ class WgcCapture final : public ICaptureSource {
   winrt::com_ptr<ID3D11Device> device_;
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem item_;
   CaptureOptions options_;
+  HWND window_;  // Null for a monitor.
   winrt::Windows::Graphics::SizeInt32 size_;
+  // Current size of the frame pool buffers. Touched only by Start() and the
+  // frame callback, which do not run at the same time.
+  winrt::Windows::Graphics::SizeInt32 pool_size_{};
+  winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice winrt_device_{nullptr};
 
   winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool pool_{nullptr};
   winrt::Windows::Graphics::Capture::GraphicsCaptureSession session_{nullptr};
@@ -94,6 +115,12 @@ class WgcCapture final : public ICaptureSource {
   bool running_ = false;
   FrameHandler on_frame_;
   ErrorHandler on_error_;
+  ClosedHandler on_closed_;
+
+  std::thread watcher_;
+  std::mutex watcher_mutex_;
+  std::condition_variable watcher_wake_;
+  bool watcher_stop_ = false;
 };
 
 }  // namespace desktop_screen_recorder

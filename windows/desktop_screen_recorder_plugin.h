@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "src/monitor_provider.h"
+#include "src/window_provider.h"
 #include "src/recorder_controller.h"
 #include "src/ui_dispatcher.h"
 
@@ -17,13 +18,15 @@ namespace desktop_screen_recorder {
 
 // Flutter channel layer: decodes method calls, forwards them to the
 // RecorderController and sends replies and state events back to Dart on the
-// UI thread. See the channel contract in CLAUDE.md.
+// UI thread, including a result event for every finalized recording. See
+// the channel contract in CLAUDE.md.
 class DesktopScreenRecorderPlugin : public flutter::Plugin {
  public:
   static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
 
   DesktopScreenRecorderPlugin(std::unique_ptr<IUiDispatcher> dispatcher,
                               std::shared_ptr<const IMonitorProvider> monitors,
+                              std::shared_ptr<const IWindowProvider> windows,
                               RecorderController::SessionFactory session_factory);
 
   ~DesktopScreenRecorderPlugin() override;
@@ -44,9 +47,11 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
   using Result = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>;
 
   void HandleGetMonitors(Result result);
+  void HandleGetWindows(Result result);
   void HandleStartRecording(const flutter::EncodableValue* arguments, Result result);
   void HandleStopRecording(Result result);
   void OnStateChanged(RecordingState state, const RecorderError* async_error);
+  void OnRecordingFinished(const RecordingResult& result);
 
   // Kept alive for the plugin's lifetime; null in unit tests.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> method_channel_;
@@ -54,6 +59,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
 
   std::unique_ptr<IUiDispatcher> dispatcher_;
   std::shared_ptr<const IMonitorProvider> monitors_;
+  std::shared_ptr<const IWindowProvider> windows_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> event_sink_;
   // Last: destroyed first, so no controller callback outlives the members
   // above.

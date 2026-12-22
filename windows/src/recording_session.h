@@ -48,13 +48,15 @@ class RecordingSession final : public IRecordingSession {
   RecordingSession& operator=(const RecordingSession&) = delete;
 
   // Returns once the first frame has been captured.
-  void Start(const RecordingOptions& options, ErrorHandler on_error) override;
+  void Start(const RecordingOptions& options, ErrorHandler on_error,
+             ClosedHandler on_source_closed) override;
   RecordingSummary Stop() override;
 
  private:
   void Run();
   void Halt();
   void Fail(const RecorderError& error);
+  void OnSourceClosed();
   int64_t TimestampHns(int64_t frame_index) const;
 
   std::unique_ptr<ICaptureSource> capture_;
@@ -66,12 +68,14 @@ class RecordingSession final : public IRecordingSession {
   uint32_t fps_ = 0;
   VideoSize video_size_{};
   ErrorHandler on_error_;
+  ClosedHandler on_source_closed_;
   std::thread worker_;
 
   std::mutex mutex_;
   std::condition_variable wake_;
   bool stop_requested_ = false;
   std::optional<RecorderError> error_;
+  bool source_closed_ = false;
   int64_t frames_in_timeline_ = 0;  // Index of the last written frame + 1.
 };
 

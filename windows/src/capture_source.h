@@ -24,16 +24,21 @@ class ICaptureSource {
  public:
   using FrameHandler = std::function<void(const CapturedFrame&)>;
   using ErrorHandler = std::function<void(const RecorderError&)>;
+  using ClosedHandler = std::function<void()>;
 
   virtual ~ICaptureSource() = default;
 
-  // Size of the captured content at the time the source was created.
+  // Size of the captured content at the time the source was created. A
+  // window can be resized later; frames then carry the new content size.
   virtual uint32_t width() const = 0;
   virtual uint32_t height() const = 0;
 
   // Starts delivering frames. Handlers are invoked on a background thread
-  // and must return quickly. Throws RecorderErrorException on failure.
-  virtual void Start(FrameHandler on_frame, ErrorHandler on_error) = 0;
+  // and must return quickly. |on_closed| is called at most once when the
+  // captured monitor or window goes away; no frames follow. If it is null,
+  // that is reported to |on_error| instead. Throws RecorderErrorException on
+  // failure.
+  virtual void Start(FrameHandler on_frame, ErrorHandler on_error, ClosedHandler on_closed) = 0;
 
   // Stops capture. After it returns no handler is invoked anymore.
   // Idempotent. Must not be called from inside a handler.
