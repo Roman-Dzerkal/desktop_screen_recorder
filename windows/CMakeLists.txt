@@ -52,6 +52,8 @@ list(APPEND PLUGIN_SOURCES
   "src/resolution_policy.cpp"
   "src/resolution_policy.h"
   "src/screenshot.h"
+  "src/screenshot_service.cpp"
+  "src/screenshot_service.h"
   "src/serial_executor.cpp"
   "src/serial_executor.h"
   "src/session_factory.cpp"
@@ -63,6 +65,8 @@ list(APPEND PLUGIN_SOURCES
   "src/video_processor_scaler.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
+  "src/wgc_frame_grabber.cpp"
+  "src/wgc_frame_grabber.h"
   "src/webp_image_encoder.cpp"
   "src/webp_image_encoder.h"
   "src/wic_image_encoder.cpp"
@@ -186,6 +190,7 @@ add_executable(${TEST_RUNNER}
   test/fake_screenshot.h
   test/fake_recording_session.h
   test/fake_window_provider.h
+  test/frame_grabber_test.cpp
   test/image_encoder_test.cpp
   test/image_test_utils.h
   test/mf_video_encoder_test.cpp
@@ -193,6 +198,7 @@ add_executable(${TEST_RUNNER}
   test/recorder_controller_test.cpp
   test/recording_session_test.cpp
   test/resolution_policy_test.cpp
+  test/screenshot_service_test.cpp
   test/session_factory_test.cpp
   test/test_utils.h
   test/test_window.h
