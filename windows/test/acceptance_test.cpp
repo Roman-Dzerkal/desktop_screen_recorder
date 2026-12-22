@@ -9,21 +9,29 @@
 #include <gtest/gtest.h>
 #include <windows.h>
 #include <psapi.h>
+#include <dxgi.h>
+#include <mfapi.h>
 
 #include <chrono>
 #include <cstdio>
 #include <future>
 #include <functional>
 #include <memory>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <variant>
 
 #include "src/capture_planner.h"
+#include "src/d3d11_device.h"
+#include "src/hardware_h264_encoder.h"
+#include "src/mf_common.h"
 #include "src/recorder_controller.h"
 #include "src/screenshot_service.h"
 #include "src/wasapi_audio_device_provider.h"
 #include "src/session_factory.h"
+#include "src/string_utils.h"
+#include "src/video_processor_scaler.h"
 #include "src/wgc_capture.h"
 #include "src/wgc_frame_grabber.h"
 #include "src/wic_image_encoder.h"
@@ -76,6 +84,30 @@ std::chrono::seconds RecordingLength() {
   return std::chrono::seconds(seconds > 0 ? seconds : 3);
 }
 
+// Whether this machine has a hardware H.264 encoder that takes GPU frames,
+// i.e. whether hardwareEncoder recordings must really use the hardware.
+bool GpuEncoderAvailable() {
+  static const bool available = [] {
+    EnsureMediaFoundationStarted();
+    auto device = CreateD3D11Device();
+    winrt::com_ptr<IMFDXGIDeviceManager> manager;
+    UINT token = 0;
+    if (FAILED(MFCreateDXGIDeviceManager(&token, manager.put())) ||
+        FAILED(manager->ResetDevice(device.get(), token)) || !CanOutputNv12(device.get())) {
+      return false;
+    }
+    try {
+      HardwareH264Encoder encoder(manager.get(), {1280, 720, 30, 4'000'000});
+      return true;
+    } catch (const RecorderErrorException&) {
+      return false;
+    }
+  }();
+  return available;
+}
+
+std::string Narrow(const std::wstring& text) { return WideToUtf8(text); }
+
 // Records through the full native stack (controller -> session -> WGC + MF).
 std::variant<RecordingResult, RecorderError> RecordWithController(
     RecorderController& controller, const RecordingOptions& options,
@@ -116,6 +148,53 @@ class AcceptanceTest : public ::testing::TestWithParam<std::tuple<uint32_t, bool
 
 }  // namespace
 
+// Prints what the recordings on this machine run on: the GPU and its driver,
+// whether frames are converted to NV12 on the GPU, the hardware H.264
+// encoders Windows lists and which one the hardware path opens.
+TEST(AcceptanceDiagnostics, PrintsGpuAndEncoders) {
+  winrt::init_apartment(winrt::apartment_type::multi_threaded);
+  EnsureMediaFoundationStarted();
+  auto device = CreateD3D11Device();
+  winrt::com_ptr<IDXGIAdapter> adapter;
+  ASSERT_TRUE(SUCCEEDED(device.as<IDXGIDevice>()->GetAdapter(adapter.put())));
+  DXGI_ADAPTER_DESC desc{};
+  adapter->GetDesc(&desc);
+  const char* vendor = desc.VendorId == 0x10DE   ? "NVIDIA"
+                       : desc.VendorId == 0x1002 ? "AMD"
+                       : desc.VendorId == 0x8086 ? "Intel"
+                       : desc.VendorId == 0x1414 ? "Microsoft (WARP)"
+                                                 : "other";
+  LARGE_INTEGER driver{};
+  adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+  std::printf("  GPU: %s (%s, vendor 0x%04X), %llu MB video memory\n",
+              Narrow(desc.Description).c_str(), vendor, desc.VendorId,
+              static_cast<unsigned long long>(desc.DedicatedVideoMemory >> 20));
+  std::printf("  driver: %u.%u.%u.%u\n", HIWORD(driver.HighPart), LOWORD(driver.HighPart),
+              HIWORD(driver.LowPart), LOWORD(driver.LowPart));
+  std::printf("  frames: %s\n", CanOutputNv12(device.get())
+                                    ? "NV12, converted on the GPU"
+                                    : "BGRA, converted by the CPU (no GPU NV12 output)");
+
+  MFT_REGISTER_TYPE_INFO h264{MFMediaType_Video, MFVideoFormat_H264};
+  IMFActivate** activates = nullptr;
+  UINT32 count = 0;
+  ASSERT_TRUE(SUCCEEDED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,
+                                  MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, nullptr,
+                                  &h264, &activates, &count)));
+  std::printf("  hardware H.264 encoders: %u\n", count);
+  for (UINT32 i = 0; i < count; ++i) {
+    wchar_t name[256] = L"?";
+    activates[i]->GetString(MFT_FRIENDLY_NAME_Attribute, name, 256, nullptr);
+    std::printf("    %u. %s\n", i + 1, Narrow(name).c_str());
+    activates[i]->Release();
+  }
+  CoTaskMemFree(activates);
+
+  std::printf("  hardwareEncoder recordings: %s\n",
+              GpuEncoderAvailable() ? "GPU frames straight to the hardware encoder"
+                                    : "software encoder (fallback)");
+}
+
 TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
   const auto [fps, hardware] = GetParam();
   TempFile file((L"fps_" + std::to_wstring(fps) + (hardware ? L"_hw" : L"_sw") + L".mp4").c_str());
@@ -138,10 +217,16 @@ TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
   ASSERT_TRUE(InspectMp4(file.path(), &info));
   const double seconds = info.duration_hns / kHnsPerSecond;
   const double expected_frames = fps * seconds;
-  std::printf("  fps=%u %s: %ux%u, %.2f s, %d frames (%.0f%% of %.0f), CPU %.0f%% of one core, %.0f MB\n",
-              fps, hardware ? "hw-allowed" : "software", result.width, result.height, seconds,
-              info.frames,
-              100.0 * info.frames / expected_frames, expected_frames, cpu_load * 100, memory_mb);
+  std::printf(
+      "  fps=%u %s: %ux%u, %.2f s, %d frames (%.0f%% of %.0f), CPU %.0f%% of one core, %.0f MB, "
+      "%s encoder %s\n",
+      fps, hardware ? "hw-allowed" : "software", result.width, result.height, seconds, info.frames,
+      100.0 * info.frames / expected_frames, expected_frames, cpu_load * 100, memory_mb,
+      result.encoder.hardware ? "hardware" : "software", Narrow(result.encoder.name).c_str());
+
+  // The software encoder unless asked; with the opt-in, the hardware one
+  // whenever this machine has one (no silent fallback).
+  EXPECT_EQ(result.encoder.hardware, hardware && GpuEncoderAvailable());
 
   EXPECT_EQ(info.subtype, MFVideoFormat_H264);
   EXPECT_NEAR(seconds, static_cast<double>(RecordingLength().count()), 0.3);
@@ -309,6 +394,15 @@ TEST(AcceptanceStressTest, DISABLED_HardwareRecordingsDoNotLeak) {
   const long growth = static_cast<long>(usage.after.handles) - static_cast<long>(usage.before.handles);
   std::printf("  hardware encoder: %+ld handles over 200 recordings (%.1f per recording)\n",
               growth, growth / 200.0);
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
+}
+
+// The hardware path with what goes with it in real use: the GPU scaler and
+// system audio muxed with the hardware H.264.
+TEST(AcceptanceStressTest, DISABLED_HardwareScaledAudioRecordingsDoNotLeak) {
+  const StressUsage usage =
+      RunStress(/*hardware=*/true, VideoResolution::kP720, AudioCaptureOptions{true});
   EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }

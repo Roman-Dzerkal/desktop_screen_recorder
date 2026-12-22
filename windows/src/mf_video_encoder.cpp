@@ -45,6 +45,31 @@ HRESULT SetBt709StudioRange(IMFMediaType* type) {
   return hr;
 }
 
+// Name of the software H.264 encoder Windows ranks first, the one the Sink
+// Writer picks. Needed because the Windows encoder carries neither
+// MFT_FRIENDLY_NAME_Attribute nor its CLSID. Empty if there is none.
+std::wstring FirstSoftwareH264EncoderName() {
+  MFT_REGISTER_TYPE_INFO output{MFMediaType_Video, MFVideoFormat_H264};
+  IMFActivate** activates = nullptr;
+  UINT32 count = 0;
+  if (FAILED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,
+                       MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER, nullptr, &output,
+                       &activates, &count))) {
+    return {};
+  }
+  std::wstring result;
+  for (UINT32 i = 0; i < count; ++i) {
+    wchar_t name[256] = {};
+    if (i == 0 && SUCCEEDED(activates[i]->GetString(MFT_FRIENDLY_NAME_Attribute, name, 256,
+                                                     nullptr))) {
+      result = name;
+    }
+    activates[i]->Release();
+  }
+  CoTaskMemFree(activates);
+  return result;
+}
+
 bool IsNv12(PixelFormat format) { return format == PixelFormat::kNv12; }
 
 }  // namespace
@@ -113,6 +138,7 @@ EncoderInfo MfVideoEncoder::InspectEncoder() const {
     if (SUCCEEDED(attributes->GetString(MFT_FRIENDLY_NAME_Attribute, name, 256, nullptr))) {
       info.name = name;
     }
+    if (info.name.empty() && !info.hardware) info.name = FirstSoftwareH264EncoderName();
     return info;
   }
 }
