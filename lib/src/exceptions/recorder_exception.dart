@@ -38,6 +38,13 @@ enum RecorderErrorCode {
   /// The requested monitor does not exist, e.g. it was disconnected.
   monitorNotFound,
 
+  /// The requested window does not exist, e.g. it was closed, or it cannot
+  /// be captured.
+  windowNotFound,
+
+  /// The requested region is empty or does not fit inside its monitor.
+  invalidRegion,
+
   /// A code not known to this version of the plugin.
   unknown;
 

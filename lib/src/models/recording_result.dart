@@ -1,3 +1,5 @@
+import '../enums/recording_end_reason.dart';
+
 /// Information about a successfully finalized recording.
 class RecordingResult {
   /// Absolute path of the saved MP4 file.
@@ -13,22 +15,28 @@ class RecordingResult {
   /// Height of the video in pixels.
   final int height;
 
+  /// Why the recording ended.
+  final RecordingEndReason endReason;
+
   const RecordingResult({
     required this.path,
     required this.duration,
     required this.width,
     required this.height,
+    this.endReason = RecordingEndReason.stopRequested,
   });
 
-  /// Builds a result from the map returned by the native `stopRecording`.
+  /// Builds a result from a map sent by the native side.
   ///
-  /// Expected keys: `path` (String), `durationMicros`, `width`, `height` (int).
+  /// Expected keys: `path` (String), `durationMicros`, `width`, `height`
+  /// (int) and optionally `endReason` (String).
   factory RecordingResult.fromMap(Map<Object?, Object?> map) {
     return RecordingResult(
       path: map['path']! as String,
       duration: Duration(microseconds: map['durationMicros']! as int),
       width: map['width']! as int,
       height: map['height']! as int,
+      endReason: RecordingEndReason.fromName(map['endReason'] as String?),
     );
   }
 
@@ -38,11 +46,13 @@ class RecordingResult {
       other.path == path &&
       other.duration == duration &&
       other.width == width &&
-      other.height == height;
+      other.height == height &&
+      other.endReason == endReason;
 
   @override
-  int get hashCode => Object.hash(path, duration, width, height);
+  int get hashCode => Object.hash(path, duration, width, height, endReason);
 
   @override
-  String toString() => 'RecordingResult(path: $path, duration: $duration, ${width}x$height)';
+  String toString() =>
+      'RecordingResult(path: $path, duration: $duration, ${width}x$height, ${endReason.name})';
 }

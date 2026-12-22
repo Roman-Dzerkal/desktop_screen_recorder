@@ -34,30 +34,114 @@ void main() {
     await platform.startRecording(const RecordingOptions(
       outputPath: r'C:\v\a.mp4',
       fps: 60,
-      monitorId: r'\\.\DISPLAY2',
+      source: MonitorSource(monitorId: r'\\.\DISPLAY2'),
       showCursor: false,
       showBorder: false,
       quality: VideoQuality.high,
+      resolution: VideoResolution.p1080,
       hardwareEncoder: true,
     ));
     expect(calls.single.method, 'startRecording');
     expect(calls.single.arguments, {
       'outputPath': r'C:\v\a.mp4',
       'fps': 60,
-      'monitorId': r'\\.\DISPLAY2',
+      'source': {'type': 'monitor', 'monitorId': r'\\.\DISPLAY2'},
       'showCursor': false,
       'showBorder': false,
       'quality': 'high',
+      'resolution': 'p1080',
       'hardwareEncoder': true,
     });
   });
 
-  test('startRecording sends a null monitorId for the primary monitor', () async {
+  test('startRecording defaults to the primary monitor at the original size', () async {
     mockHandler((_) async => null);
     await platform.startRecording(const RecordingOptions(outputPath: 'a.mp4'));
-    expect((calls.single.arguments as Map)['monitorId'], isNull);
-    expect((calls.single.arguments as Map)['quality'], 'medium');
+    final args = calls.single.arguments as Map;
+    expect(args['source'], {'type': 'monitor', 'monitorId': null});
+    expect(args['quality'], 'medium');
+    expect(args['resolution'], 'original');
   });
+
+  test('startRecording sends window and region sources', () async {
+    mockHandler((_) async => null);
+    await platform.startRecording(
+        const RecordingOptions(outputPath: 'a.mp4', source: WindowSource(0x7fff12345678)));
+    await platform.startRecording(const RecordingOptions(
+        outputPath: 'a.mp4', source: RegionSource(x: 10, y: 20, width: 300, height: 200)));
+    expect((calls[0].arguments as Map)['source'], {'type': 'window', 'windowId': 0x7fff12345678});
+    expect((calls[1].arguments as Map)['source'], {
+      'type': 'region',
+      'monitorId': null,
+      'x': 10,
+      'y': 20,
+      'width': 300,
+      'height': 200,
+    });
+  });
+
+  test('getWindows parses the window list', () async {
+    mockHandler((_) async => [
+          {
+            'id': 0x10010,
+            'title': 'Untitled - Notepad',
+            'processName': 'notepad.exe',
+            'x': -8,
+            'y': 100,
+            'width': 1200,
+            'height': 800,
+            'isMinimized': false,
+          },
+          {
+            'id': 0x20020,
+            'title': null,
+            'processName': null,
+            'x': -32000,
+            'y': -32000,
+            'width': 160,
+            'height': 28,
+            'isMinimized': true,
+          },
+        ]);
+    expect(await platform.getWindows(), const [
+      DesktopWindow(
+        id: 0x10010,
+        title: 'Untitled - Notepad',
+        processName: 'notepad.exe',
+        x: -8,
+        y: 100,
+        width: 1200,
+        height: 800,
+        isMinimized: false,
+      ),
+      DesktopWindow(
+        id: 0x20020,
+        title: '',
+        processName: '',
+        x: -32000,
+        y: -32000,
+        width: 160,
+        height: 28,
+        isMinimized: true,
+      ),
+    ]);
+    expect(calls.single.method, 'getWindows');
+  });
+
+  test('getWindows maps a null reply to an empty list', () async {
+    mockHandler((_) async => null);
+    expect(await platform.getWindows(), isEmpty);
+  });
+
+  for (final code in ['windowNotFound', 'invalidRegion']) {
+    test('$code native error is recognized', () async {
+      mockHandler((_) async => throw PlatformException(code: code));
+      await expectLater(
+        platform.startRecording(const RecordingOptions(outputPath: 'a.mp4')),
+        throwsA(isA<RecorderException>().having((e) => e.code.name, 'code', code)),
+      );
+    });
+  }
 
   test('getMonitors parses the monitor list', () async {
     mockHandler((_) async => [
@@ -111,7 +195,8 @@ void main() {
   test('monitorNotFound native error is recognized', () async {
     mockHandler((_) async => throw PlatformException(code: 'monitorNotFound'));
     await expectLater(
-      platform.startRecording(const RecordingOptions(outputPath: 'a.mp4', monitorId: 'x')),
+      platform.startRecording(
+          const RecordingOptions(outputPath: 'a.mp4', source: MonitorSource(monitorId: 'x'))),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.monitorNotFound)),
     );
@@ -191,6 +276,61 @@ void main() {
             .having((e) => e.code, 'code', RecorderErrorCode.recordingFailed)),
         emitsDone,
       ]),
+    );
+  });
+
+  test('finishedRecordings parses result events and ignores states and errors', () async {
+    messenger.setMockStreamHandler(
+      stateChannel,
+      MockStreamHandler.inline(onListen: (_, sink) {
+        sink.success('recording');
+        sink.error(code: 'recordingFailed');
+        sink.success({
+          'path': r'C:\v\a.mp4',
+          'durationMicros': 2000000,
+          'width': 800,
+          'height': 600,
+          'endReason': 'sourceClosed',
+        });
+        sink.success('idle');
+        sink.success({'path': 'b.mp4', 'durationMicros': 1, 'width': 2, 'height': 2});
+        sink.endOfStream();
+      }),
+    );
+    await expectLater(
+      platform.finishedRecordings,
+      emitsInOrder([
+        const RecordingResult(
+          path: r'C:\v\a.mp4',
+          duration: Duration(seconds: 2),
+          width: 800,
+          height: 600,
+          endReason: RecordingEndReason.sourceClosed,
+        ),
+        const RecordingResult(
+          path: 'b.mp4',
+          duration: Duration(microseconds: 1),
+          width: 2,
+          height: 2,
+        ),
+        emitsDone,
+      ]),
+    );
+  });
+
+  test('states ignores result events', () async {
+    messenger.setMockStreamHandler(
+      stateChannel,
+      MockStreamHandler.inline(onListen: (_, sink) {
+        sink.success('stopping');
+        sink.success({'path': 'a.mp4', 'durationMicros': 1, 'width': 2, 'height': 2});
+        sink.success('idle');
+        sink.endOfStream();
+      }),
+    );
+    await expectLater(
+      platform.states,
+      emitsInOrder([RecordingState.stopping, RecordingState.idle, emitsDone]),
     );
   });
 }

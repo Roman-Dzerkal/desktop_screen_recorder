@@ -1,4 +1,6 @@
 import '../enums/video_quality.dart';
+import '../enums/video_resolution.dart';
+import 'capture_source.dart';
 
 /// Settings of one recording, passed to
 /// `DesktopScreenRecorder.startRecording`.
@@ -15,15 +17,17 @@ class RecordingOptions {
   /// captured frames.
   final int fps;
 
-  /// `Monitor.id` of the display to record, or `null` for the primary
-  /// monitor.
-  final String? monitorId;
+  /// What to record. Defaults to the primary monitor.
+  CaptureSource get source => _source ?? MonitorSource(monitorId: _legacyMonitorId);
+
+  final CaptureSource? _source;
+  final String? _legacyMonitorId;
 
   /// Whether the mouse cursor is drawn into the video.
   final bool showCursor;
 
   /// Whether Windows draws the yellow capture border around the recorded
-  /// display.
+  /// display or window.
   ///
   /// Only Windows 11 can hide the border; elsewhere `false` is ignored.
   final bool showBorder;
@@ -31,41 +35,58 @@ class RecordingOptions {
   /// Quality preset that determines the bitrate.
   final VideoQuality quality;
 
+  /// Upper limit for the video size; the content is scaled down to fit.
+  final VideoResolution resolution;
+
   /// Whether to try a hardware H.264 encoder before the software one.
   ///
   /// Lowers CPU usage, but some GPU drivers leak OS handles on every
   /// recording, so it is off by default.
   final bool hardwareEncoder;
 
+  /// Creates options that record [source], or the monitor [monitorId] if no
+  /// source is given. Pass at most one of them.
   const RecordingOptions({
     required this.outputPath,
     this.fps = 30,
-    this.monitorId,
+    CaptureSource? source,
+    @Deprecated('Use source: MonitorSource(monitorId: ...) instead.') String? monitorId,
     this.showCursor = true,
     this.showBorder = true,
     this.quality = VideoQuality.medium,
+    this.resolution = VideoResolution.original,
     this.hardwareEncoder = false,
-  });
+  })  : assert(source == null || monitorId == null, 'Pass either source or monitorId, not both.'),
+        _source = source,
+        _legacyMonitorId = monitorId;
+
+  /// `Monitor.id` of the recorded display, or `null` for the primary monitor
+  /// or a source that is not a monitor.
+  @Deprecated('Use source instead.')
+  String? get monitorId => switch (source) {
+        MonitorSource(:final monitorId) => monitorId,
+        _ => null,
+      };
 
   /// Returns a copy with the given fields replaced.
-  ///
-  /// [monitorId] cannot be reset to `null` here; create new options instead.
   RecordingOptions copyWith({
     String? outputPath,
     int? fps,
-    String? monitorId,
+    CaptureSource? source,
     bool? showCursor,
     bool? showBorder,
     VideoQuality? quality,
+    VideoResolution? resolution,
     bool? hardwareEncoder,
   }) {
     return RecordingOptions(
       outputPath: outputPath ?? this.outputPath,
       fps: fps ?? this.fps,
-      monitorId: monitorId ?? this.monitorId,
+      source: source ?? this.source,
       showCursor: showCursor ?? this.showCursor,
       showBorder: showBorder ?? this.showBorder,
       quality: quality ?? this.quality,
+      resolution: resolution ?? this.resolution,
       hardwareEncoder: hardwareEncoder ?? this.hardwareEncoder,
     );
   }
@@ -75,19 +96,20 @@ class RecordingOptions {
       other is RecordingOptions &&
       other.outputPath == outputPath &&
       other.fps == fps &&
-      other.monitorId == monitorId &&
+      other.source == source &&
       other.showCursor == showCursor &&
       other.showBorder == showBorder &&
       other.quality == quality &&
+      other.resolution == resolution &&
       other.hardwareEncoder == hardwareEncoder;
 
   @override
-  int get hashCode =>
-      Object.hash(outputPath, fps, monitorId, showCursor, showBorder, quality, hardwareEncoder);
+  int get hashCode => Object.hash(
+      outputPath, fps, source, showCursor, showBorder, quality, resolution, hardwareEncoder);
 
   @override
   String toString() => 'RecordingOptions(outputPath: $outputPath, fps: $fps, '
-      'monitorId: $monitorId, showCursor: $showCursor, '
+      'source: $source, showCursor: $showCursor, '
       'showBorder: $showBorder, quality: ${quality.name}, '
-      'hardwareEncoder: $hardwareEncoder)';
+      'resolution: ${resolution.name}, hardwareEncoder: $hardwareEncoder)';
 }

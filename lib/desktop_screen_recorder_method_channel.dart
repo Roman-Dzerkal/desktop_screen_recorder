@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'desktop_screen_recorder_platform_interface.dart';
 import 'src/enums/recording_state.dart';
 import 'src/exceptions/recorder_exception.dart';
+import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
@@ -16,12 +17,15 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
 
   /// The event channel the native side uses to push state changes.
   ///
-  /// Events are state names (`String`); failures arrive as stream errors
-  /// (`PlatformException`) and are converted to [RecorderException].
+  /// Events are state names (`String`) and finished recordings (`Map`);
+  /// failures arrive as stream errors (`PlatformException`) and are
+  /// converted to [RecorderException].
   @visibleForTesting
   final stateChannel = const EventChannel('desktop_screen_recorder/states');
 
+  Stream<Object?>? _eventStream;
   Stream<RecordingState>? _states;
+  Stream<RecordingResult>? _finishedRecordings;
 
   @override
   Future<List<Monitor>> getMonitors() {
@@ -35,14 +39,26 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
   }
 
   @override
+  Future<List<DesktopWindow>> getWindows() {
+    return _guard(() async {
+      final list = await methodChannel.invokeListMethod<Object?>('getWindows');
+      return [
+        for (final item in list ?? const <Object?>[])
+          DesktopWindow.fromMap(item! as Map<Object?, Object?>),
+      ];
+    });
+  }
+
+  @override
   Future<void> startRecording(RecordingOptions options) {
     return _guard(() => methodChannel.invokeMethod<void>('startRecording', {
           'outputPath': options.outputPath,
           'fps': options.fps,
-          'monitorId': options.monitorId,
+          'source': options.source.toMap(),
           'showCursor': options.showCursor,
           'showBorder': options.showBorder,
           'quality': options.quality.name,
+          'resolution': options.resolution.name,
           'hardwareEncoder': options.hardwareEncoder,
         }));
   }
@@ -71,15 +87,29 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
 
   @override
   Stream<RecordingState> get states {
-    return _states ??= stateChannel
-        .receiveBroadcastStream()
-        .map((event) => RecordingState.fromName(event as String))
+    return _states ??= _events
+        .where((event) => event is String)
+        .map((event) => RecordingState.fromName(event! as String))
         .handleError(
           (Object e) => throw RecorderException.fromPlatformException(e as PlatformException),
           test: (e) => e is PlatformException,
-        )
-        .asBroadcastStream();
+        );
   }
+
+  @override
+  Stream<RecordingResult> get finishedRecordings {
+    return _finishedRecordings ??= _events
+        .where((event) => event is Map)
+        .map((event) => RecordingResult.fromMap(event! as Map<Object?, Object?>))
+        // Failures are reported on [states] only.
+        .handleError((Object _) {});
+  }
+
+  /// Native events: a state name (`String`) on every state change, and a
+  /// result map like the one `stopRecording` returns for every finalized
+  /// recording.
+  Stream<Object?> get _events =>
+      _eventStream ??= stateChannel.receiveBroadcastStream().asBroadcastStream();
 
   Future<T> _guard<T>(Future<T> Function() call) async {
     try {
