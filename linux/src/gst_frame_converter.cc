@@ -88,6 +88,10 @@ void GstFrameConverter::Configure(const GstVideoInfo& info, const FrameRect& con
       GST_VIDEO_CONVERTER_OPT_RESAMPLER_METHOD, GST_TYPE_VIDEO_RESAMPLER_METHOD,
       GST_VIDEO_RESAMPLER_METHOD_LINEAR, nullptr);
   GstVideoInfo input = info;
+  // The converter wants equal rates. A screen cast has a variable one (0/1),
+  // and the session decides when a frame is shown anyway.
+  GST_VIDEO_INFO_FPS_N(&input) = GST_VIDEO_INFO_FPS_N(&output_info_);
+  GST_VIDEO_INFO_FPS_D(&input) = GST_VIDEO_INFO_FPS_D(&output_info_);
   converter_.reset(gst_video_converter_new(&input, &output_info_, config));
   if (!converter_) Fail("The captured pixel format is not supported.");
   input_info_ = info;
