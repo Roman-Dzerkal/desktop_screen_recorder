@@ -53,6 +53,33 @@ std::optional<int64_t> AsInteger(const EncodableValue* value) {
   return std::nullopt;
 }
 
+// Decodes the `source` argument into the id of the monitor to record (empty
+// for the primary one). Absent or null means the primary monitor.
+// TODO(0.3.0): window and region sources.
+std::variant<std::wstring, RecorderError> ParseSource(const EncodableValue* value) {
+  if (!value || value->IsNull()) return std::wstring();
+  const auto* source = std::get_if<EncodableMap>(value);
+  const EncodableValue* type_value = source ? Find(*source, "type") : nullptr;
+  const auto* type = type_value ? std::get_if<std::string>(type_value) : nullptr;
+  if (!type) {
+    return RecorderError{ErrorCode::kCaptureUnavailable,
+                         "Invalid argument: source must be a map with a type.", std::nullopt};
+  }
+  if (*type != "monitor") {
+    return RecorderError{ErrorCode::kCaptureUnavailable,
+                         "Capture source \"" + *type + "\" is not supported yet.", std::nullopt};
+  }
+  const EncodableValue* id_value = Find(*source, "monitorId");
+  if (!id_value || id_value->IsNull()) return std::wstring();
+  const auto* id = std::get_if<std::string>(id_value);
+  if (!id || id->empty()) {
+    return RecorderError{ErrorCode::kMonitorNotFound,
+                         "Invalid argument: monitorId must be a non-empty string or null.",
+                         std::nullopt};
+  }
+  return Utf8ToWide(*id);
+}
+
 }  // namespace
 
 // static
@@ -150,10 +177,6 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   const EncodableValue* path_value = map ? Find(*map, "outputPath") : nullptr;
   const auto* path = path_value ? std::get_if<std::string>(path_value) : nullptr;
   const std::optional<int64_t> fps = map ? AsInteger(Find(*map, "fps")) : std::nullopt;
-  // Absent or null means the primary monitor.
-  const EncodableValue* monitor_value = map ? Find(*map, "monitorId") : nullptr;
-  const auto* monitor_id =
-      monitor_value ? std::get_if<std::string>(monitor_value) : nullptr;
 
   if (!path) {
     result->Error(ErrorCodeName(ErrorCode::kInvalidOutputPath),
@@ -171,15 +194,14 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   const VideoQuality quality = quality_name
                                    ? ParseVideoQuality(*quality_name).value_or(VideoQuality::kMedium)
                                    : VideoQuality::kMedium;
-  if (monitor_value && !monitor_value->IsNull() && (!monitor_id || monitor_id->empty())) {
-    result->Error(ErrorCodeName(ErrorCode::kMonitorNotFound),
-                  "Invalid argument: monitorId must be a non-empty string or null.");
+  const std::variant<std::wstring, RecorderError> monitor_id = ParseSource(Find(*map, "source"));
+  if (const auto* error = std::get_if<RecorderError>(&monitor_id)) {
+    result->Error(ErrorCodeName(error->code), error->message);
     return;
   }
 
   controller_->Start(
-      {Utf8ToWide(*path), static_cast<uint32_t>(*fps),
-       monitor_id ? Utf8ToWide(*monitor_id) : std::wstring(),
+      {Utf8ToWide(*path), static_cast<uint32_t>(*fps), std::get<std::wstring>(monitor_id),
        AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true),
        quality, AsBool(Find(*map, "hardwareEncoder"), false)},
       [this, result](std::optional<RecorderError> error) {

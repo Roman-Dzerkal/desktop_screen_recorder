@@ -58,7 +58,8 @@ void main() {
 
     for (final monitor in monitors) {
       final path = '${directory.path}\\monitor_${monitors.indexOf(monitor)}.mp4';
-      await recorder.startRecording(RecordingOptions(outputPath: path, monitorId: monitor.id));
+      await recorder.startRecording(
+          RecordingOptions(outputPath: path, source: MonitorSource(monitorId: monitor.id)));
       await Future<void>.delayed(const Duration(milliseconds: 500));
       final result = await recorder.stopRecording();
 
@@ -123,8 +124,9 @@ void main() {
     expect(await recorder.getState(), RecordingState.error);
 
     await expectLater(
-      recorder.startRecording(
-          RecordingOptions(outputPath: '${directory.path}\\a.mp4', monitorId: r'\\.\NO_SUCH')),
+      recorder.startRecording(RecordingOptions(
+          outputPath: '${directory.path}\\a.mp4',
+          source: const MonitorSource(monitorId: r'\\.\NO_SUCH'))),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.monitorNotFound)),
     );

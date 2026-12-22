@@ -2,6 +2,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'desktop_screen_recorder_method_channel.dart';
 import 'src/enums/recording_state.dart';
+import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
@@ -32,6 +33,11 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
     throw UnimplementedError('getMonitors() has not been implemented.');
   }
 
+  /// Returns the top-level windows that can be recorded.
+  Future<List<DesktopWindow>> getWindows() {
+    throw UnimplementedError('getWindows() has not been implemented.');
+  }
+
   /// Starts recording into an MP4 file as described by [options], which have
   /// already been validated.
   ///
@@ -53,5 +59,11 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
   /// Broadcast stream of state changes.
   Stream<RecordingState> get states {
     throw UnimplementedError('states has not been implemented.');
+  }
+
+  /// Broadcast stream of every finalized recording, including recordings
+  /// that finished because their source was closed.
+  Stream<RecordingResult> get finishedRecordings {
+    throw UnimplementedError('finishedRecordings has not been implemented.');
   }
 }

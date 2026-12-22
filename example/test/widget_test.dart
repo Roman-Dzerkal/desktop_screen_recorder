@@ -29,6 +29,12 @@ class FakeRecorderPlatform
   Future<List<Monitor>> getMonitors() async => const [];
 
   @override
+  Future<List<DesktopWindow>> getWindows() async => const [];
+
+  @override
+  Stream<RecordingResult> get finishedRecordings => const Stream.empty();
+
+  @override
   Future<void> startRecording(RecordingOptions options) async {
     startedFps = options.fps;
     _set(RecordingState.recording);

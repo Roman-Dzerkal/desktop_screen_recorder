@@ -60,6 +60,13 @@ class PluginTest : public ::testing::Test {
     return reply->get_future().get();
   }
 
+  static EncodableValue MonitorSource(EncodableValue id) {
+    return EncodableValue(EncodableMap{
+        {EncodableValue("type"), EncodableValue("monitor")},
+        {EncodableValue("monitorId"), std::move(id)},
+    });
+  }
+
   static EncodableValue StartArgs(const std::string& path, int32_t fps) {
     return EncodableValue(EncodableMap{
         {EncodableValue("outputPath"), EncodableValue(path)},
@@ -136,13 +143,23 @@ TEST_F(PluginTest, GetMonitorsWithNoMonitorsReturnsEmptyList) {
 
 TEST_F(PluginTest, StartRecordingPassesMonitorIdToFactory) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
-  args[EncodableValue("monitorId")] = EncodableValue("\\\\.\\DISPLAY2");
+  args[EncodableValue("source")] = MonitorSource(EncodableValue("\\\\.\\DISPLAY2"));
   ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
   EXPECT_EQ(control_->last_options.monitor_id, L"\\\\.\\DISPLAY2");
   ASSERT_TRUE(Call("stopRecording").success);
 
-  // Null and absent both mean the primary monitor.
-  args[EncodableValue("monitorId")] = EncodableValue();
+  // A null id, a null source and an absent source all mean the primary
+  // monitor.
+  for (const EncodableValue& source :
+       {MonitorSource(EncodableValue()), EncodableValue()}) {
+    args[EncodableValue("source")] = source;
+    control_->last_options.monitor_id = L"x";
+    ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+    EXPECT_EQ(control_->last_options.monitor_id, L"");
+    ASSERT_TRUE(Call("stopRecording").success);
+  }
+  args.erase(EncodableValue("source"));
+  control_->last_options.monitor_id = L"x";
   ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
   EXPECT_EQ(control_->last_options.monitor_id, L"");
 }
@@ -196,10 +213,19 @@ TEST_F(PluginTest, StartRecordingPassesHardwareEncoderFlag) {
 
 TEST_F(PluginTest, InvalidMonitorIdIsMonitorNotFound) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
-  args[EncodableValue("monitorId")] = EncodableValue(42);
+  args[EncodableValue("source")] = MonitorSource(EncodableValue(42));
   EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
-  args[EncodableValue("monitorId")] = EncodableValue("");
+  args[EncodableValue("source")] = MonitorSource(EncodableValue(""));
   EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
+  EXPECT_EQ(control_->created, 0);
+}
+
+TEST_F(PluginTest, MalformedSourceIsRejected) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("source")] = EncodableValue("monitor");
+  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "captureUnavailable");
+  args[EncodableValue("source")] = EncodableValue(EncodableMap{});
+  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "captureUnavailable");
   EXPECT_EQ(control_->created, 0);
 }
 

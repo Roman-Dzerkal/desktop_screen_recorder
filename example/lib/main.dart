@@ -94,7 +94,7 @@ class _RecorderPageState extends State<RecorderPage> {
         RecordingOptions(
           outputPath: _newOutputPath(),
           fps: _fps,
-          monitorId: _monitorId,
+          source: MonitorSource(monitorId: _monitorId),
           showCursor: _showCursor,
           showBorder: _showBorder,
           quality: _quality,
