@@ -16,6 +16,7 @@
 #include "src/capture_planner.h"
 #include "src/error_from_exception.h"
 #include "src/screenshot_service.h"
+#include "src/wasapi_audio_device_provider.h"
 #include "src/session_factory.h"
 #include "src/wgc_frame_grabber.h"
 #include "src/wic_image_encoder.h"
@@ -147,12 +148,7 @@ std::variant<std::optional<AudioCaptureOptions>, RecorderError> ParseAudio(
     return RecorderError{ErrorCode::kAudioUnavailable, "Invalid argument: audio must be a map.",
                          std::nullopt};
   }
-  // TODO(0.4.0): microphone and separateAudioPath.
-  if (const EncodableValue* microphone = Find(*map, "microphone");
-      microphone && !microphone->IsNull()) {
-    return RecorderError{ErrorCode::kAudioUnavailable,
-                         "Recording a microphone is not supported yet.", std::nullopt};
-  }
+  // TODO(0.4.0): separateAudioPath.
   if (const EncodableValue* path = Find(*map, "separateAudioPath"); path && !path->IsNull()) {
     return RecorderError{ErrorCode::kAudioUnavailable,
                          "Saving the audio track to a separate file is not supported yet.",
@@ -160,7 +156,27 @@ std::variant<std::optional<AudioCaptureOptions>, RecorderError> ParseAudio(
   }
   AudioCaptureOptions options;
   options.system_audio = AsBool(Find(*map, "systemAudio"), false);
-  if (!options.system_audio) {
+  if (const EncodableValue* microphone = Find(*map, "microphone");
+      microphone && !microphone->IsNull()) {
+    const auto* mic = std::get_if<EncodableMap>(microphone);
+    const EncodableValue* id_value = mic ? Find(*mic, "deviceId") : nullptr;
+    if (!mic) {
+      return RecorderError{ErrorCode::kAudioDeviceNotFound,
+                           "Invalid argument: microphone must be a map.", std::nullopt};
+    }
+    MicrophoneOptions microphone_options;
+    if (id_value && !id_value->IsNull()) {
+      const auto* id = std::get_if<std::string>(id_value);
+      if (!id || id->empty()) {
+        return RecorderError{ErrorCode::kAudioDeviceNotFound,
+                             "Invalid argument: deviceId must be a non-empty string or null.",
+                             std::nullopt};
+      }
+      microphone_options.device_id = Utf8ToWide(*id);
+    }
+    options.microphone = std::move(microphone_options);
+  }
+  if (!options.system_audio && !options.microphone) {
     return RecorderError{ErrorCode::kAudioUnavailable, "No audio source was selected.",
                          std::nullopt};
   }
@@ -205,6 +221,7 @@ void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
   auto plugin = std::make_unique<DesktopScreenRecorderPlugin>(
       std::make_unique<WindowUiDispatcher>(registrar), monitors,
       std::make_shared<const Win32WindowProvider>(),
+      std::make_shared<const WasapiAudioDeviceProvider>(),
       std::make_shared<ScreenshotService>(std::make_unique<WgcFrameGrabber>(planner),
                                           std::make_unique<Win32Clipboard>(WicImageEncoder::Png())),
       [factory = std::make_shared<WgcSessionFactory>(planner)](
@@ -245,11 +262,13 @@ DesktopScreenRecorderPlugin::DesktopScreenRecorderPlugin(
     std::unique_ptr<IUiDispatcher> dispatcher,
     std::shared_ptr<const IMonitorProvider> monitors,
     std::shared_ptr<const IWindowProvider> windows,
+    std::shared_ptr<const IAudioDeviceProvider> audio_devices,
     std::shared_ptr<IScreenshotTaker> screenshots,
     RecorderController::SessionFactory session_factory)
     : dispatcher_(std::move(dispatcher)),
       monitors_(std::move(monitors)),
       windows_(std::move(windows)),
+      audio_devices_(std::move(audio_devices)),
       screenshots_(std::move(screenshots)),
       controller_(std::make_unique<RecorderController>(
           std::move(session_factory),
@@ -270,6 +289,8 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
     HandleGetMonitors(std::move(shared_result));
   } else if (method == "getWindows") {
     HandleGetWindows(std::move(shared_result));
+  } else if (method == "getAudioDevices") {
+    HandleGetAudioDevices(std::move(shared_result));
   } else if (method == "startRecording") {
     HandleStartRecording(method_call.arguments(), std::move(shared_result));
   } else if (method == "stopRecording") {
@@ -311,6 +332,18 @@ void DesktopScreenRecorderPlugin::HandleGetWindows(Result result) {
         {EncodableValue("width"), EncodableValue(static_cast<int32_t>(window.width))},
         {EncodableValue("height"), EncodableValue(static_cast<int32_t>(window.height))},
         {EncodableValue("isMinimized"), EncodableValue(window.is_minimized)},
+    });
+  }
+  result->Success(EncodableValue(std::move(list)));
+}
+
+void DesktopScreenRecorderPlugin::HandleGetAudioDevices(Result result) {
+  flutter::EncodableList list;
+  for (const AudioDeviceInfo& device : audio_devices_->List()) {
+    list.push_back(EncodableMap{
+        {EncodableValue("id"), EncodableValue(WideToUtf8(device.id))},
+        {EncodableValue("name"), EncodableValue(WideToUtf8(device.name))},
+        {EncodableValue("isDefault"), EncodableValue(device.is_default)},
     });
   }
   result->Success(EncodableValue(std::move(list)));

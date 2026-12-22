@@ -21,6 +21,7 @@
 #include "src/capture_planner.h"
 #include "src/recorder_controller.h"
 #include "src/screenshot_service.h"
+#include "src/wasapi_audio_device_provider.h"
 #include "src/session_factory.h"
 #include "src/wgc_capture.h"
 #include "src/wgc_frame_grabber.h"
@@ -183,14 +184,14 @@ struct StressUsage {
 
 // Records 200 times in a row (100 ms each) and samples handles and memory.
 StressUsage RunStress(bool hardware, VideoResolution resolution = VideoResolution::kOriginal,
-                      bool system_audio = false) {
+                      std::optional<AudioCaptureOptions> audio = std::nullopt) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   TempFile file(L"stress.mp4");
   auto controller = MakeController();
   RecordingOptions options{file.path(), 30};
   options.hardware_encoder = hardware;
   options.resolution = resolution;
-  if (system_audio) options.audio = AudioCaptureOptions{true};
+  options.audio = audio;
 
   StressUsage usage;
   auto record = [&] {
@@ -255,7 +256,16 @@ TEST(AcceptanceStressTest, DISABLED_ScaledRecordingsDoNotLeak) {
 // The WASAPI loopback client and the AAC encoder are created per recording.
 TEST(AcceptanceStressTest, DISABLED_AudioRecordingsDoNotLeak) {
   const StressUsage usage =
-      RunStress(/*hardware=*/false, VideoResolution::kOriginal, /*system_audio=*/true);
+      RunStress(/*hardware=*/false, VideoResolution::kOriginal, AudioCaptureOptions{true});
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
+}
+
+// System audio and the default microphone mixed, when there is a microphone.
+TEST(AcceptanceStressTest, DISABLED_MicrophoneRecordingsDoNotLeak) {
+  if (WasapiAudioDeviceProvider().List().empty()) GTEST_SKIP() << "No microphone.";
+  const StressUsage usage = RunStress(/*hardware=*/false, VideoResolution::kOriginal,
+                                      AudioCaptureOptions{true, MicrophoneOptions{}});
   EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }

@@ -13,6 +13,7 @@
 
 #include "desktop_screen_recorder_plugin.h"
 #include "src/string_utils.h"
+#include "test/fake_audio_device_provider.h"
 #include "test/fake_monitor_provider.h"
 #include "test/fake_recording_session.h"
 #include "test/fake_screenshot.h"
@@ -83,8 +84,9 @@ class PluginTest : public ::testing::Test {
       : control_(std::make_shared<FakeSessionControl>()),
         monitors_(std::make_shared<FakeMonitorProvider>()),
         windows_(std::make_shared<FakeWindowProvider>()),
+        audio_devices_(std::make_shared<FakeAudioDeviceProvider>()),
         screenshots_(std::make_shared<FakeScreenshotTaker>()),
-        plugin_(std::make_unique<InlineDispatcher>(), monitors_, windows_, screenshots_,
+        plugin_(std::make_unique<InlineDispatcher>(), monitors_, windows_, audio_devices_, screenshots_,
                 FakeFactory(control_)) {}
 
   Reply Call(const std::string& method,
@@ -139,6 +141,7 @@ class PluginTest : public ::testing::Test {
   std::shared_ptr<FakeSessionControl> control_;
   std::shared_ptr<FakeMonitorProvider> monitors_;
   std::shared_ptr<FakeWindowProvider> windows_;
+  std::shared_ptr<FakeAudioDeviceProvider> audio_devices_;
   std::shared_ptr<FakeScreenshotTaker> screenshots_;
   DesktopScreenRecorderPlugin plugin_;
 };
@@ -458,17 +461,62 @@ TEST_F(PluginTest, StartRecordingPassesSystemAudio) {
   EXPECT_FALSE(control_->last_options.audio.has_value()) << "Null audio is silent";
 }
 
-TEST_F(PluginTest, UnsupportedAudioOptionsAreAudioUnavailable) {
+TEST_F(PluginTest, GetAudioDevicesReturnsDeviceMaps) {
+  const Reply reply = Call("getAudioDevices");
+  ASSERT_TRUE(reply.success);
+  const auto& list = std::get<flutter::EncodableList>(reply.value);
+  ASSERT_EQ(list.size(), 2u);
+  const auto& first = std::get<EncodableMap>(list[0]);
+  EXPECT_EQ(std::get<std::string>(first.at(EncodableValue("id"))), "{0.0.1.00000000}.{mic-1}");
+  EXPECT_EQ(std::get<std::string>(first.at(EncodableValue("name"))), "Microphone (USB Audio)");
+  EXPECT_TRUE(std::get<bool>(first.at(EncodableValue("isDefault"))));
+  const auto& second = std::get<EncodableMap>(list[1]);
+  EXPECT_EQ(std::get<std::string>(second.at(EncodableValue("name"))), "Headset \xC3\xA9");
+  EXPECT_FALSE(std::get<bool>(second.at(EncodableValue("isDefault"))));
+
+  audio_devices_->devices.clear();
+  EXPECT_TRUE(std::get<flutter::EncodableList>(Call("getAudioDevices").value).empty());
+}
+
+TEST_F(PluginTest, StartRecordingPassesTheMicrophone) {
+  auto start_with = [this](EncodableMap audio) {
+    auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+    args[EncodableValue("audio")] = EncodableValue(std::move(audio));
+    const bool ok = Call("startRecording", EncodableValue(args)).success;
+    const RecordingOptions options = control_->last_options;
+    EXPECT_TRUE(Call("stopRecording").success);
+    EXPECT_TRUE(ok);
+    return options.audio.value_or(AudioCaptureOptions{});
+  };
+  const AudioCaptureOptions chosen = start_with(
+      {{EncodableValue("systemAudio"), EncodableValue(true)},
+       {EncodableValue("microphone"),
+        EncodableValue(EncodableMap{{EncodableValue("deviceId"), EncodableValue("{mic-\xC3\xA9}")}})}});
+  EXPECT_TRUE(chosen.system_audio);
+  ASSERT_TRUE(chosen.microphone.has_value());
+  EXPECT_EQ(chosen.microphone->device_id, L"{mic-\x00e9}");
+
+  const AudioCaptureOptions only_default = start_with(
+      {{EncodableValue("systemAudio"), EncodableValue(false)},
+       {EncodableValue("microphone"),
+        EncodableValue(EncodableMap{{EncodableValue("deviceId"), EncodableValue()}})}});
+  EXPECT_FALSE(only_default.system_audio);
+  ASSERT_TRUE(only_default.microphone.has_value());
+  EXPECT_TRUE(only_default.microphone->device_id.empty());
+}
+
+TEST_F(PluginTest, InvalidAudioOptionsAreRejected) {
   auto start_with = [this](EncodableMap audio) {
     auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
     args[EncodableValue("audio")] = EncodableValue(std::move(audio));
     return Call("startRecording", EncodableValue(args)).error_code;
   };
-  // TODO(0.4.0): microphone and separate file in the next stages.
-  EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(true)},
-                        {EncodableValue("microphone"),
-                         EncodableValue(EncodableMap{{EncodableValue("deviceId"), EncodableValue()}})}}),
-            "audioUnavailable");
+  // TODO(0.4.0): separate file in the next stage.
+  EXPECT_EQ(start_with({{EncodableValue("microphone"),
+                         EncodableValue(EncodableMap{{EncodableValue("deviceId"), EncodableValue("")}})}}),
+            "audioDeviceNotFound");
+  EXPECT_EQ(start_with({{EncodableValue("microphone"), EncodableValue("mic")}}),
+            "audioDeviceNotFound");
   EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(true)},
                         {EncodableValue("separateAudioPath"), EncodableValue("a.wav")}}),
             "audioUnavailable");

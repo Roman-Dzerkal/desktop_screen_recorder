@@ -20,6 +20,9 @@ set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
+  "src/audio_device_provider.h"
+  "src/audio_mixer.cpp"
+  "src/audio_mixer.h"
   "src/audio_recorder.cpp"
   "src/audio_recorder.h"
   "src/audio_sink.h"
@@ -70,8 +73,10 @@ list(APPEND PLUGIN_SOURCES
   "src/video_encoder.h"
   "src/video_processor_scaler.cpp"
   "src/video_processor_scaler.h"
-  "src/wasapi_loopback_source.cpp"
-  "src/wasapi_loopback_source.h"
+  "src/wasapi_audio_device_provider.cpp"
+  "src/wasapi_audio_device_provider.h"
+  "src/wasapi_audio_source.cpp"
+  "src/wasapi_audio_source.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
   "src/wgc_frame_grabber.cpp"
@@ -192,12 +197,14 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
+  test/audio_mixer_test.cpp
   test/audio_sync_test.cpp
   test/audio_test_utils.h
   test/audio_timeline_test.cpp
   test/bitrate_policy_test.cpp
   test/clipboard_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
+  test/fake_audio_device_provider.h
   test/fake_audio_source.h
   test/fake_monitor_provider.h
   test/fake_screenshot.h
@@ -216,7 +223,7 @@ add_executable(${TEST_RUNNER}
   test/test_utils.h
   test/test_window.h
   test/video_processor_scaler_test.cpp
-  test/wasapi_loopback_source_test.cpp
+  test/wasapi_audio_source_test.cpp
   test/wgc_capture_test.cpp
   test/window_capture_test.cpp
   ${PLUGIN_SOURCES}
