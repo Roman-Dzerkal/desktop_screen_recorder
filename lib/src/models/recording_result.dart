@@ -18,18 +18,23 @@ class RecordingResult {
   /// Why the recording ended.
   final RecordingEndReason endReason;
 
+  /// Path of the separate audio file (`AudioOptions.separateAudioPath`), or
+  /// `null` if none was requested.
+  final String? audioPath;
+
   const RecordingResult({
     required this.path,
     required this.duration,
     required this.width,
     required this.height,
     this.endReason = RecordingEndReason.stopRequested,
+    this.audioPath,
   });
 
   /// Builds a result from a map sent by the native side.
   ///
   /// Expected keys: `path` (String), `durationMicros`, `width`, `height`
-  /// (int) and optionally `endReason` (String).
+  /// (int) and optionally `endReason` and `audioPath` (String).
   factory RecordingResult.fromMap(Map<Object?, Object?> map) {
     return RecordingResult(
       path: map['path']! as String,
@@ -37,6 +42,7 @@ class RecordingResult {
       width: map['width']! as int,
       height: map['height']! as int,
       endReason: RecordingEndReason.fromName(map['endReason'] as String?),
+      audioPath: map['audioPath'] as String?,
     );
   }
 
@@ -47,12 +53,13 @@ class RecordingResult {
       other.duration == duration &&
       other.width == width &&
       other.height == height &&
-      other.endReason == endReason;
+      other.endReason == endReason &&
+      other.audioPath == audioPath;
 
   @override
-  int get hashCode => Object.hash(path, duration, width, height, endReason);
+  int get hashCode => Object.hash(path, duration, width, height, endReason, audioPath);
 
   @override
   String toString() =>
-      'RecordingResult(path: $path, duration: $duration, ${width}x$height, ${endReason.name})';
+      'RecordingResult(path: $path, duration: $duration, ${width}x$height, ${endReason.name}${audioPath == null ? '' : ', audio: $audioPath'})';
 }

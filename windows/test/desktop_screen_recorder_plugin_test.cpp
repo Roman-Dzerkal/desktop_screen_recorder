@@ -437,6 +437,16 @@ TEST_F(PluginTest, SendsAResultEventForEveryFinishedRecording) {
   EXPECT_EQ(events->error_count(), 0);
 }
 
+TEST_F(PluginTest, AudioIsRejectedUntilImplemented) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("audio")] = EncodableValue(EncodableMap{
+      {EncodableValue("systemAudio"), EncodableValue(true)},
+  });
+  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "audioUnavailable");
+  args[EncodableValue("audio")] = EncodableValue();
+  EXPECT_TRUE(Call("startRecording", EncodableValue(args)).success) << "Null audio is silent";
+}
+
 TEST_F(PluginTest, UnknownMethodIsNotImplemented) {
   EXPECT_TRUE(Call("getPlatformVersion").not_implemented);
 }

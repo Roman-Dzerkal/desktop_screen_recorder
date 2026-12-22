@@ -25,6 +25,8 @@ const _window = DesktopWindow(
   isMinimized: false,
 );
 
+const _microphone = AudioDevice(id: 'mic-1', name: 'USB Mic', isDefault: true);
+
 const _result = RecordingResult(
   path: 'a.mp4',
   duration: Duration(seconds: 1),
@@ -37,6 +39,23 @@ class MockDesktopScreenRecorderPlatform
     with MockPlatformInterfaceMixin
     implements DesktopScreenRecorderPlatform {
   final startCalls = <RecordingOptions>[];
+  final screenshotCalls = <ScreenshotOptions>[];
+  final calls = <String>[];
+
+  @override
+  Future<List<AudioDevice>> getAudioDevices() async => const [_microphone];
+
+  @override
+  Future<void> pauseRecording() async => calls.add('pause');
+
+  @override
+  Future<void> resumeRecording() async => calls.add('resume');
+
+  @override
+  Future<Screenshot> takeScreenshot(ScreenshotOptions options) async {
+    screenshotCalls.add(options);
+    return const Screenshot(path: 'a.png', width: 10, height: 20);
+  }
 
   @override
   Future<List<Monitor>> getMonitors() async => const [_monitor];
@@ -234,6 +253,163 @@ void main() {
       expect(await recorder.getState(), RecordingState.idle);
       expect(await recorder.states.first, RecordingState.idle);
       expect(await recorder.finishedRecordings.first, _result);
+    });
+  });
+
+  group('AudioOptions and screenshots', () {
+    test('serialize for the platform channel', () {
+      expect(
+        const AudioOptions(
+          systemAudio: true,
+          microphone: MicrophoneSource.device('mic-1'),
+          separateAudioPath: r'C:\v\a.wav',
+        ).toMap(),
+        {
+          'systemAudio': true,
+          'microphone': {'deviceId': 'mic-1'},
+          'separateAudioPath': r'C:\v\a.wav',
+        },
+      );
+      expect(const AudioOptions(microphone: MicrophoneSource.defaultDevice()).toMap(), {
+        'systemAudio': false,
+        'microphone': {'deviceId': null},
+        'separateAudioPath': null,
+      });
+      expect(const ScreenshotDestination.file('a.png').toMap(), {'type': 'file', 'path': 'a.png'});
+      expect(const ScreenshotDestination.clipboard().toMap(), {'type': 'clipboard'});
+    });
+
+    test('ScreenshotOptions defaults', () {
+      const options = ScreenshotOptions(destination: ScreenshotDestination.clipboard());
+      expect(options.source, const MonitorSource());
+      expect(options.format, ImageFormat.png);
+      expect(options.quality, 90);
+      expect(options.showCursor, isTrue);
+      expect(options.resolution, VideoResolution.original);
+      expect(options.copyWith(quality: 50).quality, 50);
+    });
+  });
+
+  group('audio, pause and screenshots with mock platform', () {
+    late DesktopScreenRecorder recorder;
+    late MockDesktopScreenRecorderPlatform fakePlatform;
+
+    setUp(() {
+      fakePlatform = MockDesktopScreenRecorderPlatform();
+      DesktopScreenRecorderPlatform.instance = fakePlatform;
+      recorder = DesktopScreenRecorder();
+    });
+
+    Future<void> expectRecordingRejected(AudioOptions audio, RecorderErrorCode code) async {
+      await expectLater(
+        recorder.startRecording(RecordingOptions(outputPath: r'C:\v\a.mp4', audio: audio)),
+        _throwsCode(code),
+      );
+      expect(fakePlatform.startCalls, isEmpty);
+    }
+
+    test('startRecording forwards valid audio options', () async {
+      for (final path in [null, r'C:\v\a.m4a', r'C:\v\a.WAV']) {
+        final audio = AudioOptions(systemAudio: true, separateAudioPath: path);
+        await recorder.startRecording(RecordingOptions(outputPath: r'C:\v\a.mp4', audio: audio));
+        expect(fakePlatform.startCalls.last.audio, audio);
+      }
+    });
+
+    test('audio without a source is audioUnavailable', () async {
+      await expectRecordingRejected(const AudioOptions(), RecorderErrorCode.audioUnavailable);
+    });
+
+    test('an empty microphone id is audioDeviceNotFound', () async {
+      await expectRecordingRejected(
+        const AudioOptions(microphone: MicrophoneSource.device(' ')),
+        RecorderErrorCode.audioDeviceNotFound,
+      );
+    });
+
+    for (final path in ['', r'C:\v\a.mp3', r'C:\v\a', r'C:\v\A.MP4']) {
+      test('separate audio path "$path" is invalidOutputPath', () async {
+        await expectRecordingRejected(
+          AudioOptions(systemAudio: true, separateAudioPath: path),
+          RecorderErrorCode.invalidOutputPath,
+        );
+      });
+    }
+
+    test('pause, resume and audio devices delegate to the platform', () async {
+      await recorder.pauseRecording();
+      await recorder.resumeRecording();
+      expect(fakePlatform.calls, ['pause', 'resume']);
+      expect(await recorder.getAudioDevices(), const [_microphone]);
+    });
+
+    test('takeScreenshot forwards valid options', () async {
+      const cases = [
+        ScreenshotOptions(destination: ScreenshotDestination.file(r'C:\s\a.png')),
+        ScreenshotOptions(
+            destination: ScreenshotDestination.file(r'C:\s\a.JPEG'), format: ImageFormat.jpeg),
+        ScreenshotOptions(
+            destination: ScreenshotDestination.file(r'C:\s\a.jpg'), format: ImageFormat.jpeg),
+        ScreenshotOptions(
+            destination: ScreenshotDestination.file(r'C:\s\a.webp'),
+            format: ImageFormat.webp,
+            quality: 1),
+        ScreenshotOptions(
+          destination: ScreenshotDestination.clipboard(),
+          format: ImageFormat.webp,
+          source: WindowSource(7),
+        ),
+      ];
+      for (final options in cases) {
+        expect(await recorder.takeScreenshot(options),
+            const Screenshot(path: 'a.png', width: 10, height: 20));
+      }
+      expect(fakePlatform.screenshotCalls, cases);
+    });
+
+    Future<void> expectScreenshotRejected(ScreenshotOptions options, RecorderErrorCode code) async {
+      await expectLater(recorder.takeScreenshot(options), _throwsCode(code));
+      expect(fakePlatform.screenshotCalls, isEmpty);
+    }
+
+    test('takeScreenshot rejects a mismatched extension', () async {
+      await expectScreenshotRejected(
+        const ScreenshotOptions(
+            destination: ScreenshotDestination.file(r'C:\s\a.jpg'), format: ImageFormat.png),
+        RecorderErrorCode.invalidImageFormat,
+      );
+      await expectScreenshotRejected(
+        const ScreenshotOptions(destination: ScreenshotDestination.file(r'C:\s\png')),
+        RecorderErrorCode.invalidImageFormat,
+      );
+    });
+
+    for (final quality in [0, 101]) {
+      test('takeScreenshot rejects quality $quality', () async {
+        await expectScreenshotRejected(
+          ScreenshotOptions(destination: const ScreenshotDestination.clipboard(), quality: quality),
+          RecorderErrorCode.invalidImageFormat,
+        );
+      });
+    }
+
+    test('takeScreenshot rejects an empty path and invalid sources', () async {
+      await expectScreenshotRejected(
+        const ScreenshotOptions(destination: ScreenshotDestination.file(' ')),
+        RecorderErrorCode.invalidOutputPath,
+      );
+      await expectScreenshotRejected(
+        const ScreenshotOptions(
+            destination: ScreenshotDestination.clipboard(), source: WindowSource(0)),
+        RecorderErrorCode.windowNotFound,
+      );
+      await expectScreenshotRejected(
+        const ScreenshotOptions(
+          destination: ScreenshotDestination.clipboard(),
+          source: RegionSource(x: 0, y: 0, width: 1, height: 1),
+        ),
+        RecorderErrorCode.invalidRegion,
+      );
     });
   });
 }

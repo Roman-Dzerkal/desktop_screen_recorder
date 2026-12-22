@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'desktop_screen_recorder_platform_interface.dart';
 import 'src/enums/recording_state.dart';
 import 'src/exceptions/recorder_exception.dart';
+import 'src/models/audio_device.dart';
 import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
+import 'src/models/screenshot.dart';
+import 'src/models/screenshot_options.dart';
 
 /// An implementation of [DesktopScreenRecorderPlatform] that uses method channels.
 class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
@@ -50,6 +53,17 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
   }
 
   @override
+  Future<List<AudioDevice>> getAudioDevices() {
+    return _guard(() async {
+      final list = await methodChannel.invokeListMethod<Object?>('getAudioDevices');
+      return [
+        for (final item in list ?? const <Object?>[])
+          AudioDevice.fromMap(item! as Map<Object?, Object?>),
+      ];
+    });
+  }
+
+  @override
   Future<void> startRecording(RecordingOptions options) {
     return _guard(() => methodChannel.invokeMethod<void>('startRecording', {
           'outputPath': options.outputPath,
@@ -59,9 +73,17 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
           'showBorder': options.showBorder,
           'quality': options.quality.name,
           'resolution': options.resolution.name,
+          'audio': options.audio?.toMap(),
           'hardwareEncoder': options.hardwareEncoder,
         }));
   }
+
+  @override
+  Future<void> pauseRecording() => _guard(() => methodChannel.invokeMethod<void>('pauseRecording'));
+
+  @override
+  Future<void> resumeRecording() =>
+      _guard(() => methodChannel.invokeMethod<void>('resumeRecording'));
 
   @override
   Future<RecordingResult> stopRecording() {
@@ -74,6 +96,27 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
         );
       }
       return RecordingResult.fromMap(map);
+    });
+  }
+
+  @override
+  Future<Screenshot> takeScreenshot(ScreenshotOptions options) {
+    return _guard(() async {
+      final map = await methodChannel.invokeMapMethod<Object?, Object?>('takeScreenshot', {
+        'source': options.source.toMap(),
+        'destination': options.destination.toMap(),
+        'format': options.format.name,
+        'quality': options.quality,
+        'showCursor': options.showCursor,
+        'resolution': options.resolution.name,
+      });
+      if (map == null) {
+        throw const RecorderException(
+          RecorderErrorCode.unknown,
+          'Native takeScreenshot returned no result.',
+        );
+      }
+      return Screenshot.fromMap(map);
     });
   }
 

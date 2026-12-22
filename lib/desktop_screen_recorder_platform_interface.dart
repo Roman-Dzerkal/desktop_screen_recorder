@@ -2,10 +2,13 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'desktop_screen_recorder_method_channel.dart';
 import 'src/enums/recording_state.dart';
+import 'src/models/audio_device.dart';
 import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
+import 'src/models/screenshot.dart';
+import 'src/models/screenshot_options.dart';
 
 abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
   /// Constructs a DesktopScreenRecorderPlatform.
@@ -38,6 +41,11 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
     throw UnimplementedError('getWindows() has not been implemented.');
   }
 
+  /// Returns the audio input devices, the default one first.
+  Future<List<AudioDevice>> getAudioDevices() {
+    throw UnimplementedError('getAudioDevices() has not been implemented.');
+  }
+
   /// Starts recording into an MP4 file as described by [options], which have
   /// already been validated.
   ///
@@ -46,9 +54,25 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
     throw UnimplementedError('startRecording() has not been implemented.');
   }
 
+  /// Pauses the active recording.
+  Future<void> pauseRecording() {
+    throw UnimplementedError('pauseRecording() has not been implemented.');
+  }
+
+  /// Resumes a paused recording.
+  Future<void> resumeRecording() {
+    throw UnimplementedError('resumeRecording() has not been implemented.');
+  }
+
   /// Stops the active recording. Completes only after the file is finalized.
   Future<RecordingResult> stopRecording() {
     throw UnimplementedError('stopRecording() has not been implemented.');
+  }
+
+  /// Takes a screenshot as described by [options], which have already been
+  /// validated.
+  Future<Screenshot> takeScreenshot(ScreenshotOptions options) {
+    throw UnimplementedError('takeScreenshot() has not been implemented.');
   }
 
   /// Returns the current state without waiting for the next event.

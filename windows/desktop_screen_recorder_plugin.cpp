@@ -275,6 +275,12 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   const VideoResolution resolution =
       resolution_name ? ParseVideoResolution(*resolution_name).value_or(VideoResolution::kOriginal)
                       : VideoResolution::kOriginal;
+  // TODO(0.4.0): audio.
+  if (const EncodableValue* audio = Find(*map, "audio"); audio && !audio->IsNull()) {
+    result->Error(ErrorCodeName(ErrorCode::kAudioUnavailable),
+                  "Audio recording is not supported yet.");
+    return;
+  }
   std::variant<CaptureTarget, RecorderError> source = ParseSource(Find(*map, "source"));
   if (const auto* error = std::get_if<RecorderError>(&source)) {
     result->Error(ErrorCodeName(error->code), error->message);
