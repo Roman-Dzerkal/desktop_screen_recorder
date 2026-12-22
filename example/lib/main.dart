@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:desktop_screen_recorder/desktop_screen_recorder.dart';
 import 'package:flutter/material.dart';
 
+import 'source_picker.dart';
+
 void main() {
   runApp(const MyApp());
 }
@@ -31,11 +33,14 @@ class RecorderPage extends StatefulWidget {
 class _RecorderPageState extends State<RecorderPage> {
   final _recorder = DesktopScreenRecorder();
   StreamSubscription<RecordingState>? _subscription;
+  StreamSubscription<RecordingResult>? _finishedSubscription;
 
   RecordingState _state = RecordingState.idle;
   int _fps = 30;
   List<Monitor> _monitors = const [];
-  String? _monitorId; // null = primary monitor.
+  List<DesktopWindow> _windows = const [];
+  CaptureSource? _source = const MonitorSource(); // null until a window is picked.
+  VideoResolution _resolution = VideoResolution.original;
   bool _showCursor = true;
   bool _showBorder = true;
   VideoQuality _quality = VideoQuality.medium;
@@ -54,35 +59,36 @@ class _RecorderPageState extends State<RecorderPage> {
           (state) => mounted ? setState(() => _state = state) : null,
           onError: (Object error) => mounted ? setState(() => _error = '$error') : null,
         );
-    _loadMonitors();
+    // Every saved file, also when the recorded window was closed.
+    _finishedSubscription = _recorder.finishedRecordings.listen(
+      (result) => setState(() => _result = result),
+    );
+    _loadSources();
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
+    _finishedSubscription?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadMonitors() async {
+  Future<void> _loadSources() async {
     try {
       final monitors = await _recorder.getMonitors();
+      final windows = await _recorder.getWindows();
       if (!mounted) return;
       setState(() {
         _monitors = monitors;
-        // Forget a selection whose monitor was disconnected.
-        if (!monitors.any((m) => m.id == _monitorId)) _monitorId = null;
+        _windows = windows;
       });
     } on RecorderException catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
   }
 
-  static String _monitorLabel(Monitor m) {
-    final name = m.name.isEmpty ? m.id : '${m.name} (${m.id})';
-    return '$name, ${m.width}x${m.height}${m.isPrimary ? ', primary' : ''}';
-  }
-
-  bool get _canStart => _state == RecordingState.idle || _state == RecordingState.error;
+  bool get _canEdit => _state == RecordingState.idle || _state == RecordingState.error;
+  bool get _canStart => _canEdit && _source != null;
 
   Future<void> _start() async {
     setState(() {
@@ -94,10 +100,11 @@ class _RecorderPageState extends State<RecorderPage> {
         RecordingOptions(
           outputPath: _newOutputPath(),
           fps: _fps,
-          source: MonitorSource(monitorId: _monitorId),
+          source: _source,
           showCursor: _showCursor,
           showBorder: _showBorder,
           quality: _quality,
+          resolution: _resolution,
           hardwareEncoder: _hardwareEncoder,
         ),
       );
@@ -114,6 +121,14 @@ class _RecorderPageState extends State<RecorderPage> {
       setState(() => _error = '$e');
     }
   }
+
+  static String _resolutionLabel(VideoResolution resolution) => switch (resolution) {
+        VideoResolution.original => 'Original',
+        VideoResolution.p720 => '720p',
+        VideoResolution.p1080 => '1080p',
+        VideoResolution.p1440 => '1440p',
+        VideoResolution.p2160 => '2160p',
+      };
 
   /// `%USERPROFILE%\Videos\recording_<timestamp>.mp4`, or the temp directory.
   String _newOutputPath() {
@@ -141,29 +156,16 @@ class _RecorderPageState extends State<RecorderPage> {
             Text('State: ${_state.name}',
                 key: const Key('state'), style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 24),
-            Row(
-              children: [
-                const Text('Monitor: '),
-                const SizedBox(width: 8),
-                DropdownButton<String?>(
-                  key: const Key('monitor'),
-                  value: _monitorId,
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('Primary monitor')),
-                    for (final m in _monitors)
-                      DropdownMenuItem(value: m.id, child: Text(_monitorLabel(m))),
-                  ],
-                  onChanged: _canStart ? (id) => setState(() => _monitorId = id) : null,
-                ),
-                IconButton(
-                  tooltip: 'Refresh monitors',
-                  onPressed: _canStart ? _loadMonitors : null,
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
+            SourcePicker(
+              monitors: _monitors,
+              windows: _windows,
+              enabled: _canEdit,
+              onChanged: (source) => setState(() => _source = source),
+              onRefresh: _loadSources,
             ),
             const SizedBox(height: 24),
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text('FPS: '),
                 const SizedBox(width: 8),
@@ -174,12 +176,13 @@ class _RecorderPageState extends State<RecorderPage> {
                   ],
                   selected: {_fps},
                   onSelectionChanged:
-                      _canStart ? (selection) => setState(() => _fps = selection.first) : null,
+                      _canEdit ? (selection) => setState(() => _fps = selection.first) : null,
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text('Quality: '),
                 const SizedBox(width: 8),
@@ -191,7 +194,26 @@ class _RecorderPageState extends State<RecorderPage> {
                   ],
                   selected: {_quality},
                   onSelectionChanged:
-                      _canStart ? (selection) => setState(() => _quality = selection.first) : null,
+                      _canEdit ? (selection) => setState(() => _quality = selection.first) : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Max resolution: '),
+                const SizedBox(width: 8),
+                SegmentedButton<VideoResolution>(
+                  key: const Key('resolution'),
+                  segments: [
+                    for (final resolution in VideoResolution.values)
+                      ButtonSegment(value: resolution, label: Text(_resolutionLabel(resolution))),
+                  ],
+                  selected: {_resolution},
+                  onSelectionChanged: _canEdit
+                      ? (selection) => setState(() => _resolution = selection.first)
+                      : null,
                 ),
               ],
             ),
@@ -204,21 +226,21 @@ class _RecorderPageState extends State<RecorderPage> {
                     key: const Key('showCursor'),
                     title: const Text('Show mouse cursor'),
                     value: _showCursor,
-                    onChanged: _canStart ? (v) => setState(() => _showCursor = v) : null,
+                    onChanged: _canEdit ? (v) => setState(() => _showCursor = v) : null,
                   ),
                   SwitchListTile(
                     key: const Key('showBorder'),
                     title: const Text('Show yellow capture border'),
                     subtitle: const Text('Can be hidden on Windows 11 only'),
                     value: _showBorder,
-                    onChanged: _canStart ? (v) => setState(() => _showBorder = v) : null,
+                    onChanged: _canEdit ? (v) => setState(() => _showBorder = v) : null,
                   ),
                   SwitchListTile(
                     key: const Key('hardwareEncoder'),
                     title: const Text('Hardware encoder'),
                     subtitle: const Text('Less CPU; some GPU drivers leak handles'),
                     value: _hardwareEncoder,
-                    onChanged: _canStart ? (v) => setState(() => _hardwareEncoder = v) : null,
+                    onChanged: _canEdit ? (v) => setState(() => _hardwareEncoder = v) : null,
                   ),
                 ],
               ),
@@ -245,6 +267,9 @@ class _RecorderPageState extends State<RecorderPage> {
             if (result != null) ...[
               SelectableText('Saved: ${result.path}', key: const Key('result')),
               Text('Duration: ${result.duration}, size: ${result.width}x${result.height}'),
+              if (result.endReason == RecordingEndReason.sourceClosed)
+                const Text('The recorded window or monitor went away; the file was saved.',
+                    key: Key('sourceClosed')),
               const SizedBox(height: 8),
               TextButton.icon(
                 onPressed: () => Process.run('explorer', ['/select,', result.path]),
