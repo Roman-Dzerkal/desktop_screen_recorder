@@ -9,6 +9,7 @@
 #include <string>
 #include <variant>
 
+#include "platform_types.h"
 #include "recorder_error.h"
 #include "recording_session_interface.h"
 #include "serial_executor.h"
@@ -28,12 +29,12 @@ enum class EndReason { kStopRequested, kSourceClosed };
 const char* EndReasonName(EndReason reason);
 
 struct RecordingResult {
-  std::wstring path;
+  PlatformString path;
   uint32_t width;
   uint32_t height;
   int64_t duration_hns;
   EndReason end_reason = EndReason::kStopRequested;
-  std::optional<std::wstring> audio_path;  // The separate audio file, if any.
+  std::optional<PlatformString> audio_path;  // The separate audio file, if any.
   EncoderInfo encoder;  // The H.264 encoder that was used.
 };
 
@@ -93,8 +94,8 @@ class RecorderController {
   // Resumes a paused recording. Fails with kNotPaused unless paused.
   std::optional<RecorderError> Resume();
 
-  // Runs |task| on the session thread, which uses COM in the multithreaded
-  // apartment, unless a recording is in progress: then it fails with
+  // Runs |task| on the session thread (on Windows in the multithreaded COM
+  // apartment), unless a recording is in progress: then it fails with
   // kAlreadyRecording and |task| is dropped. A recording started later waits
   // until |task| has finished. |task| must not throw.
   std::optional<RecorderError> RunWhenIdle(std::function<void()> task);
@@ -119,8 +120,8 @@ class RecorderController {
 
   // Touched only on the executor thread.
   std::unique_ptr<IRecordingSession> session_;
-  std::wstring output_path_;
-  std::optional<std::wstring> audio_path_;
+  PlatformString output_path_;
+  std::optional<PlatformString> audio_path_;
 
   SerialExecutor executor_;  // Last: destroyed first, joining its thread.
 };

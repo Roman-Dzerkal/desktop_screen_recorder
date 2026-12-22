@@ -8,6 +8,7 @@
 #include <variant>
 
 #include "capture_target.h"
+#include "platform_types.h"
 #include "resolution_policy.h"
 #include "recorder_error.h"
 
@@ -27,7 +28,7 @@ inline std::optional<ImageFormat> ParseImageFormat(std::string_view name) {
 // Mirrors ScreenshotDestination in
 // lib/src/models/screenshot_destination.dart.
 struct FileDestination {
-  std::wstring path;
+  PlatformString path;
 };
 // The clipboard gets the image as CF_DIB and as PNG, whatever the format.
 struct ClipboardDestination {};
@@ -43,7 +44,7 @@ struct ScreenshotRequest {
 };
 
 struct ScreenshotResult {
-  std::optional<std::wstring> path;  // Empty for the clipboard.
+  std::optional<PlatformString> path;  // Empty for the clipboard.
   uint32_t width;
   uint32_t height;
 };

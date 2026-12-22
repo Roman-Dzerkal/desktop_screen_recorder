@@ -5,7 +5,7 @@
 
 namespace desktop_screen_recorder {
 
-// Encodes lossy WebP with libwebp (Windows has no WebP encoder). WebP
+// Encodes lossy WebP with libwebp, on every platform. WebP
 // images are limited to 16383 pixels per side: larger images fail with
 // kInvalidImageFormat.
 class WebpImageEncoder final : public IImageEncoder {

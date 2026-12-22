@@ -1,12 +1,12 @@
 #ifndef DESKTOP_SCREEN_RECORDER_RECORDER_ERROR_H_
 #define DESKTOP_SCREEN_RECORDER_RECORDER_ERROR_H_
 
-#include <windows.h>
-
 #include <cstdint>
 #include <exception>
 #include <optional>
 #include <string>
+
+#include "platform_types.h"
 
 namespace desktop_screen_recorder {
 
@@ -58,7 +58,7 @@ inline const char* ErrorCodeName(ErrorCode code) {
 struct RecorderError {
   ErrorCode code;
   std::string message;
-  std::optional<HRESULT> hresult;
+  std::optional<PlatformErrorCode> hresult;  // HRESULT on Windows, errno on Linux.
 };
 
 // Thrown by native components; converted to a PlatformException at the
@@ -69,7 +69,7 @@ class RecorderErrorException : public std::exception {
       : error_(std::move(error)) {}
 
   RecorderErrorException(ErrorCode code, std::string message,
-                         std::optional<HRESULT> hresult = std::nullopt)
+                         std::optional<PlatformErrorCode> hresult = std::nullopt)
       : error_{code, std::move(message), hresult} {}
 
   const RecorderError& error() const { return error_; }

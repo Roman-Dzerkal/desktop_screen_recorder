@@ -18,7 +18,7 @@ struct AudioFormat {
 struct AudioPacket {
   const float* samples;  // frames * channels values; unused when |silent|.
   uint32_t frames;
-  // QPC time of the first frame (100 ns units, see QpcNowHns()). For a
+  // Monotonic time of the first frame (100 ns units, see media_clock.h). For a
   // heartbeat: the time it was sent, meaning nothing was captured before.
   int64_t time_hns;
   bool silent;  // The device reported silence: treat the samples as zeros.

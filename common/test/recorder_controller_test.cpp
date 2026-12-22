@@ -16,6 +16,8 @@ namespace test {
 
 namespace {
 
+constexpr auto kPlatformError = static_cast<PlatformErrorCode>(0x80004005);  // E_FAIL
+
 class RecorderControllerTest : public ::testing::Test {
  protected:
   RecorderControllerTest()
@@ -33,7 +35,7 @@ class RecorderControllerTest : public ::testing::Test {
             })) {}
 
   std::optional<RecorderError> Start(uint32_t fps = 30,
-                                     std::wstring path = L"C:\\v\\a.mp4") {
+                                     PlatformString path = DSR_TEXT("C:\\v\\a.mp4")) {
     return Start(RecordingOptions{std::move(path), fps});
   }
 
@@ -87,7 +89,7 @@ TEST_F(RecorderControllerTest, StartThenStopReturnsResultAndGoesThroughStates) {
   auto outcome = Stop();
   ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
   const auto& result = std::get<RecordingResult>(outcome);
-  EXPECT_EQ(result.path, L"C:\\v\\a.mp4");
+  EXPECT_EQ(result.path, DSR_TEXT("C:\\v\\a.mp4"));
   EXPECT_EQ(result.width, 1920u);
   EXPECT_EQ(result.height, 1080u);
   EXPECT_EQ(result.duration_hns, 20'000'000);
@@ -100,21 +102,21 @@ TEST_F(RecorderControllerTest, StartThenStopReturnsResultAndGoesThroughStates) {
 }
 
 TEST_F(RecorderControllerTest, ResultTellsWhichEncoderWasUsed) {
-  control_->summary.encoder = {true, L"NVIDIA H.264 Encoder MFT"};
+  control_->summary.encoder = {true, DSR_TEXT("NVIDIA H.264 Encoder MFT")};
   ASSERT_FALSE(Start().has_value());
   auto outcome = Stop();
   ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
   EXPECT_TRUE(std::get<RecordingResult>(outcome).encoder.hardware);
-  EXPECT_EQ(std::get<RecordingResult>(outcome).encoder.name, L"NVIDIA H.264 Encoder MFT");
+  EXPECT_EQ(std::get<RecordingResult>(outcome).encoder.name, DSR_TEXT("NVIDIA H.264 Encoder MFT"));
 }
 
 TEST_F(RecorderControllerTest, ResultHasTheSeparateAudioPath) {
-  RecordingOptions options{L"C:\\v\\a.mp4", 30};
-  options.audio = AudioCaptureOptions{true, std::nullopt, L"C:\\v\\a.wav"};
+  RecordingOptions options{DSR_TEXT("C:\\v\\a.mp4"), 30};
+  options.audio = AudioCaptureOptions{true, std::nullopt, DSR_TEXT("C:\\v\\a.wav")};
   ASSERT_FALSE(Start(options).has_value());
   auto outcome = Stop();
   ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
-  EXPECT_EQ(std::get<RecordingResult>(outcome).audio_path, std::optional<std::wstring>(L"C:\\v\\a.wav"));
+  EXPECT_EQ(std::get<RecordingResult>(outcome).audio_path, std::optional<PlatformString>(DSR_TEXT("C:\\v\\a.wav")));
 
   // The next recording without a separate file has none.
   ASSERT_FALSE(Start().has_value());
@@ -125,7 +127,7 @@ TEST_F(RecorderControllerTest, ResultHasTheSeparateAudioPath) {
 
 TEST_F(RecorderControllerTest, InvalidOptionsFailSynchronously) {
   EXPECT_EQ(CodeOf(Start(25)), ErrorCode::kInvalidFps);
-  EXPECT_EQ(CodeOf(Start(30, L"")), ErrorCode::kInvalidOutputPath);
+  EXPECT_EQ(CodeOf(Start(30, DSR_TEXT(""))), ErrorCode::kInvalidOutputPath);
   EXPECT_EQ(control_->created, 0);
   EXPECT_TRUE(states().empty());
 }
@@ -145,10 +147,10 @@ TEST_F(RecorderControllerTest, StopWithoutRecordingIsNotRecording) {
 
 TEST_F(RecorderControllerTest, StartFailureMovesToErrorAndAllowsRetry) {
   control_->start_error =
-      RecorderError{ErrorCode::kCaptureUnavailable, "no capture", E_FAIL};
+      RecorderError{ErrorCode::kCaptureUnavailable, "no capture", kPlatformError};
   const auto error = Start();
   EXPECT_EQ(CodeOf(error), ErrorCode::kCaptureUnavailable);
-  EXPECT_EQ(error->hresult, E_FAIL);
+  EXPECT_EQ(error->hresult, kPlatformError);
   EXPECT_EQ(controller_->state(), RecordingState::kError);
 
   control_->start_error.reset();
@@ -274,12 +276,12 @@ TEST_F(RecorderControllerTest, StopReportsAFinishedRecording) {
   const auto results = finished();
   ASSERT_EQ(results.size(), 1u);
   EXPECT_EQ(results[0].end_reason, EndReason::kStopRequested);
-  EXPECT_EQ(results[0].path, L"C:\\v\\a.mp4");
+  EXPECT_EQ(results[0].path, DSR_TEXT("C:\\v\\a.mp4"));
 }
 
 TEST_F(RecorderControllerTest, FinalizationFailureAfterCloseIsReportedAsync) {
   ASSERT_FALSE(Start().has_value());
-  control_->stop_error = RecorderError{ErrorCode::kFinalizationFailed, "disk full", E_FAIL};
+  control_->stop_error = RecorderError{ErrorCode::kFinalizationFailed, "disk full", kPlatformError};
   control_->CloseSourceAsync();
   ASSERT_TRUE(WaitUntil([&] { return controller_->state() == RecordingState::kError; }));
   std::lock_guard lock(mutex_);
@@ -326,7 +328,7 @@ TEST_F(RecorderControllerTest, RecordingStartedAfterATaskWaitsForIt) {
     task_done = true;
   }));
   std::promise<std::optional<RecorderError>> started;
-  controller_->Start({L"C:\\v\\a.mp4", 30}, [&started](std::optional<RecorderError> error) {
+  controller_->Start({DSR_TEXT("C:\\v\\a.mp4"), 30}, [&started](std::optional<RecorderError> error) {
     started.set_value(std::move(error));
   });
   EXPECT_EQ(control_->created.load(), 0);  // Queued behind the task.
