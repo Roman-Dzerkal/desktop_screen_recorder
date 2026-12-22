@@ -177,6 +177,31 @@ void main() {
     expect(File(path).lengthSync(), greaterThan(0));
   });
 
+  testWidgets('records the system audio', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final path = '${directory.path}\\audio.mp4';
+    await recorder.startRecording(RecordingOptions(
+      outputPath: path,
+      audio: const AudioOptions(systemAudio: true),
+    ));
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final result = await recorder.stopRecording();
+    expect(result.duration.inMilliseconds, closeTo(1000, 300));
+    expect(result.audioPath, isNull);
+    expect(File(path).lengthSync(), greaterThan(0));
+
+    // Not implemented yet.
+    await expectLater(
+      recorder.startRecording(RecordingOptions(
+        outputPath: path,
+        audio: const AudioOptions(microphone: MicrophoneSource.defaultDevice()),
+      )),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.audioUnavailable)),
+    );
+  });
+
   testWidgets('takes screenshots of a monitor, a region and the app window',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
