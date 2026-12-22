@@ -97,6 +97,9 @@ std::variant<CaptureTarget, RecorderError> ParseSource(FlValue* source) {
   }
   if (*type == "window") return ParseWindow(source);
   if (*type == "region") return ParseRegion(source);
+  if (*type == "systemPicker") {
+    return SystemPickerTarget{AsBool(Find(source, "reuseSelection"), false)};
+  }
   return Invalid(ErrorCode::kCaptureUnavailable, "Unknown capture source type \"" + *type + "\".");
 }
 
@@ -235,6 +238,18 @@ std::variant<ScreenshotRequest, RecorderError> ParseScreenshotRequest(FlValue* a
   request.show_cursor = AsBool(Find(arguments, "showCursor"), true);
   request.resolution = ParseResolution(Find(arguments, "resolution"));
   return request;
+}
+
+FlValuePtr ToFlValue(const Capabilities& capabilities) {
+  FlValuePtr map = NewMap();
+  SetBool(map, "monitors", capabilities.monitors);
+  SetBool(map, "windows", capabilities.windows);
+  SetBool(map, "regions", capabilities.regions);
+  SetBool(map, "systemPicker", capabilities.system_picker);
+  SetBool(map, "audio", capabilities.audio);
+  SetBool(map, "screenshots", capabilities.screenshots);
+  SetBool(map, "hardwareEncoder", capabilities.hardware_encoder);
+  return map;
 }
 
 FlValuePtr ToFlValue(const std::vector<MonitorInfo>& monitors) {

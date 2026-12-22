@@ -8,13 +8,10 @@
 #include <optional>
 #include <string_view>
 
-#include "audio_device_provider.h"
+#include "backend.h"
 #include "event_sink.h"
-#include "monitor_provider.h"
 #include "recorder_controller.h"
-#include "screenshot.h"
 #include "ui_dispatcher.h"
-#include "window_provider.h"
 
 namespace desktop_screen_recorder {
 
@@ -28,11 +25,10 @@ class ChannelHandler {
   using Reply = std::function<void(FlMethodResponse* response)>;
 
   ChannelHandler(std::unique_ptr<IUiDispatcher> dispatcher, std::unique_ptr<IEventSink> events,
-                 std::shared_ptr<const IMonitorProvider> monitors,
-                 std::shared_ptr<const IWindowProvider> windows,
-                 std::shared_ptr<const IAudioDeviceProvider> audio_devices,
-                 std::shared_ptr<IScreenshotTaker> screenshots,
-                 RecorderController::SessionFactory session_factory);
+                 Backend backend);
+
+  // Closes an open system dialog, stops an active recording and waits for it.
+  ~ChannelHandler();
 
   // |arguments| may be null.
   void HandleMethodCall(std::string_view method, FlValue* arguments, Reply reply);
@@ -46,11 +42,8 @@ class ChannelHandler {
 
   std::unique_ptr<IUiDispatcher> dispatcher_;
   std::unique_ptr<IEventSink> events_;
-  std::shared_ptr<const IMonitorProvider> monitors_;
-  std::shared_ptr<const IWindowProvider> windows_;
-  std::shared_ptr<const IAudioDeviceProvider> audio_devices_;
-  // Used only on the controller's session thread.
-  std::shared_ptr<IScreenshotTaker> screenshots_;
+  // |screenshots| is used only on the controller's session thread.
+  const Backend backend_;
   // Last: destroyed first, so no controller callback outlives the members
   // above.
   std::unique_ptr<RecorderController> controller_;

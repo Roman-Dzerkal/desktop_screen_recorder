@@ -112,8 +112,9 @@ class ChannelHandlerTest : public ::testing::Test {
   ChannelHandlerTest()
       : handler_(std::make_unique<ChannelHandler>(
             std::make_unique<MainContextDispatcher>(context_),
-            std::make_unique<CollectingSink>(events_), monitors_, windows_, audio_devices_,
-            screenshots_, FakeFactory(control_))) {}
+            std::make_unique<CollectingSink>(events_),
+            Backend{capabilities_, monitors_, windows_, audio_devices_, screenshots_,
+                    FakeFactory(control_), [this] { ++cancelled_; }})) {}
 
   ~ChannelHandlerTest() override {
     handler_.reset();
@@ -191,6 +192,8 @@ class ChannelHandlerTest : public ::testing::Test {
   GMainContext* context_ = g_main_context_new();
   std::shared_ptr<Events> events_ = std::make_shared<Events>();
   std::shared_ptr<FakeSessionControl> control_ = std::make_shared<FakeSessionControl>();
+  Capabilities capabilities_{.windows = true, .system_picker = true};
+  int cancelled_ = 0;
   std::shared_ptr<FakeMonitorProvider> monitors_ = std::make_shared<FakeMonitorProvider>();
   std::shared_ptr<FakeWindowProvider> windows_ = std::make_shared<FakeWindowProvider>();
   std::shared_ptr<FakeAudioDeviceProvider> audio_devices_ =
@@ -285,6 +288,17 @@ TEST_F(ChannelHandlerTest, ErrorFromTheFactoryReachesDart) {
   EXPECT_EQ(State(), "error");
 }
 
+TEST_F(ChannelHandlerTest, GetCapabilitiesReturnsAMapOfFlags) {
+  const Reply reply = Call("getCapabilities");
+  ASSERT_TRUE(reply.success);
+  for (const char* key : {"windows", "systemPicker"}) {
+    EXPECT_TRUE(reply.value.at(key).boolean()) << key;
+  }
+  for (const char* key : {"monitors", "regions", "audio", "screenshots", "hardwareEncoder"}) {
+    EXPECT_FALSE(reply.value.at(key).boolean()) << key;
+  }
+}
+
 TEST_F(ChannelHandlerTest, GetMonitorsReturnsMonitorMaps) {
   const Reply reply = Call("getMonitors");
   ASSERT_TRUE(reply.success);
@@ -376,6 +390,24 @@ TEST_F(ChannelHandlerTest, PassesTheRegion) {
 
   options = Record(StartArgs().Set("source", Region(Value(), 0, 0, 2, 2)));
   EXPECT_EQ(std::get<RegionTarget>(options.source).monitor_id, "");
+}
+
+TEST_F(ChannelHandlerTest, PassesTheSystemPicker) {
+  for (const bool reuse : {false, true}) {
+    const RecordingOptions options = Record(Value::Map(
+        {{"outputPath", "/v/a.mp4"},
+         {"fps", 30},
+         {"source", Value::Map({{"type", "systemPicker"}, {"reuseSelection", reuse}})}}));
+    const auto* target = std::get_if<SystemPickerTarget>(&options.source);
+    ASSERT_NE(target, nullptr);
+    EXPECT_EQ(target->reuse_selection, reuse);
+  }
+}
+
+TEST_F(ChannelHandlerTest, DestructionEndsAnOpenDialog) {
+  EXPECT_EQ(cancelled_, 0);
+  handler_.reset();
+  EXPECT_EQ(cancelled_, 1);
 }
 
 TEST_F(ChannelHandlerTest, InvalidSourcesAreRejected) {

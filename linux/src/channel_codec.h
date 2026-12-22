@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "audio_device_provider.h"
+#include "capabilities.h"
 #include "monitor_provider.h"
 #include "recorder_controller.h"
 #include "recorder_error.h"
@@ -29,6 +30,7 @@ using FlValuePtr = std::unique_ptr<FlValue, FlValueUnref>;
 std::variant<RecordingOptions, RecorderError> ParseRecordingOptions(FlValue* arguments);
 std::variant<ScreenshotRequest, RecorderError> ParseScreenshotRequest(FlValue* arguments);
 
+FlValuePtr ToFlValue(const Capabilities& capabilities);
 FlValuePtr ToFlValue(const std::vector<MonitorInfo>& monitors);
 FlValuePtr ToFlValue(const std::vector<WindowInfo>& windows);
 FlValuePtr ToFlValue(const std::vector<AudioDeviceInfo>& devices);

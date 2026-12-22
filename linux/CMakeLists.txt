@@ -56,8 +56,23 @@ list(APPEND PLUGIN_SOURCES
   "src/platform_types.h"
   "src/randr_monitor_provider.cc"
   "src/randr_monitor_provider.h"
+  "src/region_capture.cc"
+  "src/region_capture.h"
+  "src/restore_token_store.cc"
+  "src/restore_token_store.h"
+  "src/screen_cast.h"
+  "src/screen_cast_capture.cc"
+  "src/screen_cast_capture.h"
+  "src/screen_cast_portal.cc"
+  "src/screen_cast_portal.h"
+  "src/session_builder.cc"
+  "src/session_builder.h"
+  "src/stream_source.cc"
+  "src/stream_source.h"
   "src/unsupported_backend.h"
   "src/video_encoder.h"
+  "src/wayland_session_factory.cc"
+  "src/wayland_session_factory.h"
   "src/window_provider.h"
   "src/x11_cursor.cc"
   "src/x11_cursor.h"
@@ -75,6 +90,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(DSR_GSTREAMER REQUIRED IMPORTED_TARGET
   gstreamer-1.0>=1.24 gstreamer-app-1.0>=1.24 gstreamer-video-1.0>=1.24)
 # Installed together with GTK.
+pkg_check_modules(DSR_GIO REQUIRED IMPORTED_TARGET gio-2.0 gio-unix-2.0)
 pkg_check_modules(DSR_X11 REQUIRED IMPORTED_TARGET x11 xrandr xfixes xcb xcb-shm)
 
 # Settings of the plugin and of its tests.
@@ -85,7 +101,7 @@ function(apply_plugin_settings TARGET)
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(${TARGET} PRIVATE
     flutter PkgConfig::GTK desktop_screen_recorder_webp
-    PkgConfig::DSR_GSTREAMER PkgConfig::DSR_X11 Threads::Threads)
+    PkgConfig::DSR_GIO PkgConfig::DSR_GSTREAMER PkgConfig::DSR_X11 Threads::Threads)
 endfunction()
 
 # libflutter_linux_gtk.so exports an incomplete set of _Unwind_* functions. An
@@ -166,21 +182,31 @@ FetchContent_MakeAvailable(googletest)
 add_executable(${TEST_RUNNER}
   ${DSR_COMMON_TEST_SOURCES}
   test/acceptance_test.cc
+  test/acceptance_utils.h
   test/channel_handler_test.cc
   test/cursor_overlay_test.cc
   test/display_server_test.cc
   test/edid_test.cc
   test/fake_capture.h
+  test/fake_portal.cc
+  test/fake_portal.h
   test/fake_providers.h
+  test/fake_screen_cast.h
   test/gst_frame_converter_test.cc
   test/linux_recording_session_test.cc
   test/main_context_dispatcher_test.cc
   test/openh264_encoder_test.cc
   test/output_file_test.cc
+  test/region_capture_test.cc
+  test/restore_token_store_test.cc
+  test/screen_cast_capture_test.cc
+  test/screen_cast_portal_test.cc
   test/temp_dir.h
   test/unsupported_backend_test.cc
   test/video_test_utils.cc
   test/video_test_utils.h
+  test/wayland_acceptance_test.cc
+  test/wayland_session_factory_test.cc
   test/x11_capture_test.cc
   test/x11_test_screen.h
   ${PLUGIN_SOURCES}

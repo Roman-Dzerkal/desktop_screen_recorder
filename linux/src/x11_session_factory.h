@@ -19,13 +19,13 @@ class X11SessionFactory {
 
  private:
   std::unique_ptr<ICaptureSource> CreateCapture(const RecordingOptions& options,
-                                                      const MonitorTarget& target) const;
+                                                const MonitorTarget& target) const;
   std::unique_ptr<ICaptureSource> CreateCapture(const RecordingOptions& options,
-                                                      const WindowTarget& target) const;
+                                                const WindowTarget& target) const;
   std::unique_ptr<ICaptureSource> CreateCapture(const RecordingOptions& options,
-                                                      const RegionTarget& target) const;
+                                                const RegionTarget& target) const;
   std::unique_ptr<ICaptureSource> CreateCapture(const RecordingOptions& options,
-                                                      const SystemPickerTarget& target) const;
+                                                const SystemPickerTarget& target) const;
 
   std::shared_ptr<const IMonitorProvider> monitors_;
 };

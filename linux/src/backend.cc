@@ -1,7 +1,11 @@
 #include "backend.h"
 
 #include "randr_monitor_provider.h"
+#include "restore_token_store.h"
+#include "screen_cast_portal.h"
+#include "stream_source.h"
 #include "unsupported_backend.h"
+#include "wayland_session_factory.h"
 #include "x11_session_factory.h"
 
 namespace desktop_screen_recorder {
@@ -9,17 +13,40 @@ namespace desktop_screen_recorder {
 namespace {
 
 Backend CreateUnsupportedBackend() {
-  return {std::make_shared<const UnsupportedMonitorProvider>(),
-          std::make_shared<const UnsupportedWindowProvider>(),
-          std::make_shared<const UnsupportedAudioDeviceProvider>(),
-          std::make_shared<UnsupportedScreenshotTaker>(), CreateUnsupportedSession};
+  Backend backend;
+  backend.monitors = std::make_shared<const UnsupportedMonitorProvider>();
+  backend.windows = std::make_shared<const UnsupportedWindowProvider>();
+  backend.audio_devices = std::make_shared<const UnsupportedAudioDeviceProvider>();
+  backend.screenshots = std::make_shared<UnsupportedScreenshotTaker>();
+  backend.session_factory = CreateUnsupportedSession;
+  return backend;
 }
 
 Backend CreateX11Backend() {
   Backend backend = CreateUnsupportedBackend();
+  backend.capabilities.monitors = true;
   backend.monitors = std::make_shared<const RandrMonitorProvider>();
   backend.session_factory = [factory = X11SessionFactory(backend.monitors)](
                                 const RecordingOptions& options) { return factory.Create(options); };
+  return backend;
+}
+
+Backend CreateWaylandBackend() {
+  static constexpr char kNoLists[] =
+      "An app cannot see the monitors and windows of a Wayland session. Use SystemPickerSource to "
+      "let the user choose.";
+  Backend backend = CreateUnsupportedBackend();
+  backend.capabilities.regions = true;
+  backend.capabilities.system_picker = true;
+  backend.monitors = std::make_shared<const UnsupportedMonitorProvider>(kNoLists);
+  backend.windows = std::make_shared<const UnsupportedWindowProvider>(kNoLists);
+  auto portal = std::make_shared<ScreenCastPortal>();
+  backend.session_factory =
+      [factory = WaylandSessionFactory(
+           portal, std::make_shared<const PipeWireStreamSource>(),
+           std::make_shared<FileRestoreTokenStore>(DefaultRestoreTokenPath()))](
+          const RecordingOptions& options) { return factory.Create(options); };
+  backend.cancel_selection = [portal] { portal->Cancel(); };
   return backend;
 }
 
@@ -28,7 +55,7 @@ Backend CreateX11Backend() {
 Backend CreateBackend(DisplayServer server) {
   switch (server) {
     case DisplayServer::kX11: return CreateX11Backend();
-    case DisplayServer::kWayland: return CreateUnsupportedBackend();
+    case DisplayServer::kWayland: return CreateWaylandBackend();
   }
   return CreateUnsupportedBackend();
 }
