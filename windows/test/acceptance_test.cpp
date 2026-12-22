@@ -67,10 +67,19 @@ double CpuSeconds() {
   return to_seconds(kernel) + to_seconds(user);
 }
 
+// Length of the acceptance recordings: DSR_ACCEPTANCE_SECONDS, 3 s by default.
+// Longer recordings give steadier CPU numbers.
+std::chrono::seconds RecordingLength() {
+  wchar_t value[16] = {};
+  const DWORD length = GetEnvironmentVariableW(L"DSR_ACCEPTANCE_SECONDS", value, 16);
+  const int seconds = length > 0 && length < 16 ? _wtoi(value) : 0;
+  return std::chrono::seconds(seconds > 0 ? seconds : 3);
+}
+
 // Records through the full native stack (controller -> session -> WGC + MF).
 std::variant<RecordingResult, RecorderError> RecordWithController(
     RecorderController& controller, const RecordingOptions& options,
-    std::chrono::milliseconds length) {
+    std::chrono::milliseconds length, double* memory_mb = nullptr) {
   std::promise<std::optional<RecorderError>> started;
   controller.Start(options, [&](std::optional<RecorderError> error) {
     started.set_value(std::move(error));
@@ -78,6 +87,8 @@ std::variant<RecordingResult, RecorderError> RecordWithController(
   if (auto error = started.get_future().get()) return *error;
 
   std::this_thread::sleep_for(length);
+  // Private memory while recording, just before the stop.
+  if (memory_mb) *memory_mb = CurrentUsage().private_bytes / (1024.0 * 1024.0);
 
   std::promise<std::variant<RecordingResult, RecorderError>> stopped;
   controller.Stop([&](std::variant<RecordingResult, RecorderError> outcome) {
@@ -114,7 +125,8 @@ TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
 
   const double cpu_before = CpuSeconds();
   const auto wall_before = std::chrono::steady_clock::now();
-  auto outcome = RecordWithController(*controller, options, 3s);
+  double memory_mb = 0;
+  auto outcome = RecordWithController(*controller, options, RecordingLength(), &memory_mb);
   const double cpu_load =
       (CpuSeconds() - cpu_before) /
       std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_before).count();
@@ -126,13 +138,13 @@ TEST_P(AcceptanceTest, RecordsAtEachSupportedFps) {
   ASSERT_TRUE(InspectMp4(file.path(), &info));
   const double seconds = info.duration_hns / kHnsPerSecond;
   const double expected_frames = fps * seconds;
-  std::printf("  fps=%u %s: %ux%u, %.2f s, %d frames (%.0f%% of %.0f), CPU %.0f%% of one core\n",
+  std::printf("  fps=%u %s: %ux%u, %.2f s, %d frames (%.0f%% of %.0f), CPU %.0f%% of one core, %.0f MB\n",
               fps, hardware ? "hw-allowed" : "software", result.width, result.height, seconds,
               info.frames,
-              100.0 * info.frames / expected_frames, expected_frames, cpu_load * 100);
+              100.0 * info.frames / expected_frames, expected_frames, cpu_load * 100, memory_mb);
 
   EXPECT_EQ(info.subtype, MFVideoFormat_H264);
-  EXPECT_NEAR(seconds, 3.0, 0.3);
+  EXPECT_NEAR(seconds, static_cast<double>(RecordingLength().count()), 0.3);
   // Skipped frames are allowed when the encoder cannot keep up, but most
   // frames must make it into the file.
   EXPECT_GE(info.frames, expected_frames * 0.8);
@@ -156,7 +168,7 @@ TEST(ScaledAcceptanceTest, RecordsScaledDownAt60Fps) {
 
   const double cpu_before = CpuSeconds();
   const auto wall_before = std::chrono::steady_clock::now();
-  auto outcome = RecordWithController(*controller, options, 3s);
+  auto outcome = RecordWithController(*controller, options, RecordingLength());
   const double cpu_load =
       (CpuSeconds() - cpu_before) /
       std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_before).count();
