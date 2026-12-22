@@ -10,8 +10,7 @@
 
 #include <winrt/base.h>
 
-#include "audio_sink.h"
-#include "video_encoder.h"
+#include "media_encoder.h"
 
 namespace desktop_screen_recorder {
 
@@ -24,7 +23,7 @@ namespace desktop_screen_recorder {
 //
 // With VideoEncoderConfig::audio it also writes an AAC track (IAudioSink),
 // which may be fed from another thread than the video.
-class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
+class MfVideoEncoder final : public IMediaEncoder {
  public:
   // Throws RecorderErrorException(kEncoderUnavailable) if Media Foundation
   // cannot be started.

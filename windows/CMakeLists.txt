@@ -46,8 +46,12 @@ list(APPEND PLUGIN_SOURCES
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
   "src/error_from_exception.h"
+  "src/fallback_video_encoder.cpp"
+  "src/fallback_video_encoder.h"
   "src/frame_grabber.h"
   "src/frame_processor.h"
+  "src/hardware_h264_encoder.cpp"
+  "src/hardware_h264_encoder.h"
   "src/hresult_errors.cpp"
   "src/hresult_errors.h"
   "src/image_encoder.cpp"
@@ -59,6 +63,9 @@ list(APPEND PLUGIN_SOURCES
   "src/mf_audio_file_writer.h"
   "src/mf_common.cpp"
   "src/mf_common.h"
+  "src/media_encoder.h"
+  "src/mf_gpu_video_encoder.cpp"
+  "src/mf_gpu_video_encoder.h"
   "src/mf_video_encoder.cpp"
   "src/mf_video_encoder.h"
   "src/monitor_provider.cpp"
@@ -81,6 +88,8 @@ list(APPEND PLUGIN_SOURCES
   "src/session_factory.cpp"
   "src/session_factory.h"
   "src/string_utils.h"
+  "src/tracked_texture_pool.cpp"
+  "src/tracked_texture_pool.h"
   "src/ui_dispatcher.h"
   "src/video_encoder.h"
   "src/video_processor_scaler.cpp"
@@ -225,9 +234,11 @@ add_executable(${TEST_RUNNER}
   test/fake_screenshot.h
   test/fake_recording_session.h
   test/fake_window_provider.h
+  test/fallback_video_encoder_test.cpp
   test/frame_grabber_test.cpp
   test/image_encoder_test.cpp
   test/image_test_utils.h
+  test/mf_gpu_video_encoder_test.cpp
   test/mf_video_encoder_test.cpp
   test/monitor_provider_test.cpp
   test/recorder_controller_test.cpp

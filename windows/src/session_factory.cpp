@@ -2,6 +2,8 @@
 
 #include "audio_file_writer_factory.h"
 #include "audio_recorder.h"
+#include "fallback_video_encoder.h"
+#include "mf_gpu_video_encoder.h"
 #include "mf_video_encoder.h"
 #include "recording_session.h"
 #include "video_processor_scaler.h"
@@ -23,6 +25,21 @@ std::vector<std::unique_ptr<IAudioSource>> CreateAudioSources(const AudioCapture
   return sources;
 }
 
+// Software H.264 unless the caller opts in. With the opt-in, NV12 textures go
+// to the GPU's hardware encoder without leaving the GPU; if it cannot be used
+// (no hardware encoder, BGRA frames), the software encoder takes over. The
+// Sink Writer is never left to drive a hardware encoder: with the NVIDIA MFT
+// it leaked ~8 OS handles per recording.
+std::unique_ptr<IMediaEncoder> CreateEncoder(const winrt::com_ptr<ID3D11Device>& device,
+                                             bool hardware) {
+  auto software = [device] {
+    return std::make_unique<MfVideoEncoder>(device, /*allow_hardware=*/false);
+  };
+  if (!hardware) return software();
+  return std::make_unique<FallbackVideoEncoder>(std::make_unique<MfGpuVideoEncoder>(device),
+                                                software);
+}
+
 }  // namespace
 
 WgcSessionFactory::WgcSessionFactory(std::shared_ptr<CapturePlanner> planner,
@@ -41,10 +58,7 @@ std::unique_ptr<IRecordingSession> WgcSessionFactory::Create(const RecordingOpti
   // GPU cannot output NV12.
   const PixelFormat format = CanOutputNv12(device.get()) ? PixelFormat::kNv12 : PixelFormat::kBgra;
   auto processor = CreateFrameProcessor(device, plan, options.resolution, format);
-  // Software H.264 unless the caller opts in: the NVIDIA hardware encoder MFT
-  // leaked ~7 OS handles per recording in the stress test, while the software
-  // encoder leaks none. Software costs more CPU (about one core at 1080p60).
-  auto encoder = std::make_unique<MfVideoEncoder>(device, options.hardware_encoder);
+  std::unique_ptr<IMediaEncoder> encoder = CreateEncoder(device, options.hardware_encoder);
   std::unique_ptr<AudioRecorder> audio;
   if (options.audio) audio = std::make_unique<AudioRecorder>(audio_(*options.audio));
   std::unique_ptr<IAudioFileWriter> audio_file;

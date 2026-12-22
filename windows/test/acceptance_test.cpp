@@ -301,14 +301,16 @@ TEST(AcceptanceStressTest, DISABLED_SeparateAudioRecordingsDoNotLeak) {
   EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }
 
-// Report only: measures what the opt-in hardware encoder costs. Some drivers
-// (NVIDIA in the 0.1.0 tests) leak handles in their encoder MFT on every
-// recording, which is why hardware encoding is off by default.
-TEST(AcceptanceStressTest, DISABLED_HardwareEncoderLeakReport) {
+// The opt-in hardware encoder (MfGpuVideoEncoder, or the software fallback).
+// Through the Sink Writer the NVIDIA encoder MFT leaked ~8 handles per
+// recording (1938 after 200 in 0.4.0); driven by our own code it leaks none.
+TEST(AcceptanceStressTest, DISABLED_HardwareRecordingsDoNotLeak) {
   const StressUsage usage = RunStress(/*hardware=*/true);
   const long growth = static_cast<long>(usage.after.handles) - static_cast<long>(usage.before.handles);
   std::printf("  hardware encoder: %+ld handles over 200 recordings (%.1f per recording)\n",
               growth, growth / 200.0);
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }
 
 // Report only: every window gets a new capture item, and Windows keeps a
