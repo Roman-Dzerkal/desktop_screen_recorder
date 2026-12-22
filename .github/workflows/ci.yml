@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
+  shared-code-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake -S common/test -B build/common -G Ninja
+      - run: cmake --build build/common
+      - run: ./build/common/dsr_common_test
+
+  # Compiles the whole Windows plugin with its tests, and runs the tests that
+  # need neither a screen, a GPU nor an audio device. The others still have to
+  # be run on a real machine before a release.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter build windows --debug
+        working-directory: example
+      - shell: bash
+        run: >
+          example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe
+          --gtest_filter=Audio*Test.*:BitratePolicyTest.*:FallbackVideoEncoderTest.*:ImageEncoderTest.*:PluginTest.*:RecorderControllerTest.*:ResolutionPolicyTest.*:ResolveMonitorTest.*:ScreenshotServiceTest.*:WavFileWriterTest.*-AudioSyncTest.*
