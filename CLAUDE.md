@@ -7,7 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a Flutter desktop plugin (`desktop_screen_recorder`, Windows/Linux/macOS) reconstructed from the pub.dev v0.0.1 archive (git tag `v0.0.1`). See [RECOVERY.md](RECOVERY.md):
 
 - **Windows:** v0.1.0 (Windows MVP) is done: the primary monitor is recorded to an H.264/MP4 file end to end from Flutter. README "Features" and "Known limitations" describe exactly what 0.1.0 does; keep them in sync with the code.
-- **macOS and Linux:** native code is still the stock `flutter create --template=plugin` scaffold, which answers only the removed `getPlatformVersion`. `pubspec.yaml` registers only the `windows` platform, so recording calls fail there with `unsupportedPlatform`. Register a platform again only once it has a real implementation.
+- **Linux:** in progress for 0.6.0, see "Linux design". The channel layer is done and tested; there is no capture or encoder yet, so every recording call answers `unsupportedPlatform`.
+- **macOS:** native code is still the stock `flutter create --template=plugin` scaffold, which answers only the removed `getPlatformVersion`.
+- `pubspec.yaml` registers only the `windows` platform, so recording calls fail elsewhere with `unsupportedPlatform`. Register a platform only once it really records.
 - Next milestone: Phase 2 of the README roadmap (monitor/window/region selection, audio, pause/resume, hardware encoder opt-in, zero-copy GPU path).
 
 ## Design rules
@@ -39,9 +41,11 @@ cd example && flutter test                               # widget test with a fa
 
 Native unit tests (Google Test, Windows and Linux only) are compiled only when the **example** app is built — the plugin CMake files gate them on `include_desktop_screen_recorder_tests`, which the example sets. Build the example first (`cd example && flutter build windows --debug`), then run `example/build/windows/x64/plugins/desktop_screen_recorder/Debug/desktop_screen_recorder_test.exe` (add `--gtest_filter=WgcCaptureTest.*` to run a single suite or test). The `WgcCapture` tests capture the real primary monitor, so they need an interactive desktop session.
 
+On Linux: `cd example && flutter build linux --debug`, then `example/build/linux/x64/debug/plugins/desktop_screen_recorder/desktop_screen_recorder_test`. It includes the shared tests and needs no display. Until `linux` is registered in `pubspec.yaml`, `example/linux/CMakeLists.txt` adds the plugin's directory itself, so the plugin and its tests are built but the app does not load the plugin; remove that block when registering.
+
 Shared C++ code (`common/`) has a standalone test build without Flutter, on Linux and Windows: `cmake -S common/test -B build/common -G Ninja && cmake --build build/common && ./build/common/dsr_common_test`. The Windows test executable includes the same tests.
 
-CI (`.github/workflows/ci.yml`) runs the Dart tests, the shared tests on Linux, and a Windows build with the tests that need no screen, GPU or audio device. It does not replace running the full Windows test executable on a real machine.
+CI (`.github/workflows/ci.yml`) runs the Dart tests, the shared tests on Linux, a Linux build with all its native tests, and a Windows build with the tests that need no screen, GPU or audio device. It does not replace running the full Windows test executable on a real machine.
 
 Release acceptance (`windows/test/acceptance_test.cpp`): `DSR_ACCEPTANCE_SECONDS` sets the recording length (3 s by default; 15 s gives steadier CPU numbers, which depend on what changes on screen). `Fps/AcceptanceTest.*` records 3 s at each supported fps, with the software encoder and with the hardware encoder allowed, through the real controller and factory and prints frames, CPU %, private memory and the encoder used (it also checks that a hardware recording used `MfGpuVideoEncoder` whenever a hardware H.264 MFT and the NV12 path are available). `AcceptanceDiagnostics.PrintsGpuAndEncoders` prints the GPU, vendor, VRAM, driver version, the NV12 path and the hardware H.264 MFTs; paste it into bug reports. 0.5.0 on RTX 3050, 15 s, CPU % of one core: software 15/24/30/60 fps ~32/45/52/91, hardware ~4/3/6/7, 720p60 software ~53; memory software ~545 MB, hardware ~160 MB. `ScaledAcceptanceTest.RecordsScaledDownAt60Fps` records 60 fps scaled to 720p and prints CPU %. The stress tests (200 sequential recordings each, under a minute, print handles and memory per block) are disabled by default: `DISABLED_TwoHundredSequentialRecordingsDoNotLeak` (software, asserts no leak), `DISABLED_ScaledRecordingsDoNotLeak` (software scaled to 720p through the GPU scaler, asserts no leak) `DISABLED_HardwareRecordingsDoNotLeak` (hardware encoder through `MfGpuVideoEncoder`, asserts no leak; 0.4.0 leaked ~8 handles per recording here), `DISABLED_HardwareScaledAudioRecordingsDoNotLeak` (hardware, 720p, system audio, asserts no leak) and `DISABLED_WindowRecordingsLeakReport` (60 new windows, then one window 60 times; report only, measured ~1 handle per new window), `DISABLED_ScreenshotsDoNotLeak` (200 screenshots in all three formats, asserts no leak), `DISABLED_AudioRecordingsDoNotLeak` (200 recordings with system audio, asserts no leak), `DISABLED_MicrophoneRecordingsDoNotLeak` (200 recordings with the default microphone, asserts no leak), `DISABLED_SeparateAudioRecordingsDoNotLeak` (200 recordings with system audio also saved to a separate file, alternating `.m4a` and `.wav`, asserts no leak). Run them with `--gtest_also_run_disabled_tests --gtest_filter=AcceptanceStress*`. Run both before a release and after touching capture, encoder or session-factory code.
 
@@ -56,7 +60,7 @@ Standard federated-style plugin layering, all in one package:
 - `lib/desktop_screen_recorder_method_channel.dart` — default implementation over `MethodChannel('desktop_screen_recorder')`.
 - Native handlers, each dispatching on the method name and returning NotImplemented otherwise:
   - Windows: `windows/desktop_screen_recorder_plugin.cpp` (C++ class `DesktopScreenRecorderPlugin`, registered via the C API shim `DesktopScreenRecorderPluginCApi` in `*_c_api.cpp` — that is the `pluginClass` in `pubspec.yaml`). It is only the channel layer: argument decoding, UTF-8↔UTF-16 paths, replies and events. Everything else lives in `windows/src/` (see below).
-  - Linux: `linux/desktop_screen_recorder_plugin.cc` (GObject/FlMethodChannel).
+  - Linux: `linux/desktop_screen_recorder_plugin.cc` is only the GObject glue; `ChannelHandler` in `linux/src/` dispatches the methods.
   - macOS: `macos/Classes/DesktopScreenRecorderPlugin.swift` (podspec in `macos/`).
 
 Adding a method means touching all layers: platform interface → method channel impl → public API → each native handler (same channel name and method string), plus the mock in `test/desktop_screen_recorder_test.dart` (it `implements` the platform interface, so it breaks when methods are added).
@@ -113,7 +117,21 @@ A monitor, a window or a region of a monitor, MP4/H.264 with an optional AAC tra
 - `ui_dispatcher.h` + `window_ui_dispatcher`: channel replies and events must be sent on the UI thread, so they are posted as a private message to the Flutter top-level window. **The root HWND is resolved on every `Post`, not at registration:** the runner calls `RegisterPlugins` before parenting the Flutter view into its window. Caching it early silently dropped all replies, so Dart awaited forever and the recording never stopped.
 - Events on `desktop_screen_recorder/states`: every state change sends the state name, and every finalized recording a result map (with `endReason`). An async failure additionally sends a stream error with the error code.
 
-Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt` (shared ones to `common/common.cmake`), and new tests to the test executable there. Hardware H.264 is not guaranteed, so fall back to the software encoder.
+Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt` (shared ones to `common/common.cmake`), and new tests to the test executable there; the same goes for `linux/CMakeLists.txt`. Hardware H.264 is not guaranteed, so fall back to the software encoder.
+
+## Linux design (0.6.0, in progress)
+
+Minimum Ubuntu 24.04 (GStreamer 1.24, PipeWire 1.0). Code lives in `linux/src/`, tests in `linux/test/`; `linux/test/spikes/` holds the experiments behind the design. Done:
+
+- `desktop_screen_recorder_plugin.cc`: creates the channels and the `ChannelHandler`, and turns its replies into `FlMethodResponse`s. No logic.
+- `channel_handler`: dispatches on the method name, calls the controller, providers and screenshot taker, and replies through a callback. Everything it needs is injected as an interface, so the tests run it without an engine. Provider exceptions become error replies.
+- `channel_codec`: `FlValue` ↔ native types, both ways. Error details are `{errno: n}`.
+- `event_sink.h` (`IEventSink`) + `fl_event_sink`: states, results and errors on `desktop_screen_recorder/states`; events without a listener are dropped.
+- `main_context_dispatcher`: `IUiDispatcher` over a `GMainContext`. Tasks still queued when it is destroyed are dropped.
+- `monitor_provider.h`, `window_provider.h`: `List()` may throw `kUnsupportedPlatform`, which is what Wayland will do.
+- `unsupported_backend.h`: stand-ins that fail with `unsupportedPlatform` until the real implementations exist.
+
+**C++ exceptions and the Flutter engine:** `libflutter_linux_gtk.so` exports an incomplete set of `_Unwind_*` functions (no `_Unwind_GetIPInfo`, for one). In an executable that loads it before `libgcc_s`, `libstdc++` gets a mix of two unwinders and the first exception thrown ends the process with `terminate called`, even inside a `try`. `DSR_UNWINDER_LINK_OPTIONS` in `linux/CMakeLists.txt` puts `libgcc_s` first, as an `INTERFACE` link option so it reaches the plugin user's app. Do not remove it. The standalone `common/` tests do not link the engine and cannot catch this. The plugin is linked with `--exclude-libs,ALL` so that libwebp's symbols are not exported.
 
 ## Notes
 

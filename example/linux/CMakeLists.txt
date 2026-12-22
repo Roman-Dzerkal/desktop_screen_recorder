@@ -76,6 +76,13 @@ set(include_desktop_screen_recorder_tests TRUE)
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Until the plugin is registered for Linux in its pubspec.yaml, build it and
+# its tests from here. The app does not load it.
+if(NOT TARGET desktop_screen_recorder_plugin)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../linux"
+    "${CMAKE_CURRENT_BINARY_DIR}/plugins/desktop_screen_recorder")
+endif()
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

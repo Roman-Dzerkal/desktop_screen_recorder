@@ -1,7 +1,6 @@
-# The Flutter tooling requires that developers have CMake 3.10 or later
-# installed. You should not increase this version, as doing so will cause
-# the plugin to fail to compile for some customers of the plugin.
-cmake_minimum_required(VERSION 3.10)
+# 3.18: FetchContent's SOURCE_SUBDIR, for libwebp. Ubuntu 24.04, the oldest
+# supported system, has 3.28.
+cmake_minimum_required(VERSION 3.18)
 
 # Project-level configuration.
 set(PROJECT_NAME "desktop_screen_recorder")
@@ -11,14 +10,59 @@ project(${PROJECT_NAME} LANGUAGES CXX)
 # not be changed.
 set(PLUGIN_NAME "desktop_screen_recorder_plugin")
 
+# Platform-independent code shared with Windows: ${DSR_COMMON_SOURCES}.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../common/common.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../common/webp.cmake")
+
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
-  "desktop_screen_recorder_plugin.cc"
+  ${DSR_COMMON_SOURCES}
+  "src/channel_codec.cc"
+  "src/channel_codec.h"
+  "src/channel_handler.cc"
+  "src/channel_handler.h"
+  "src/error_from_exception.h"
+  "src/event_sink.h"
+  "src/executor_thread.h"
+  "src/fl_event_sink.cc"
+  "src/fl_event_sink.h"
+  "src/main_context_dispatcher.cc"
+  "src/main_context_dispatcher.h"
+  "src/media_clock.h"
+  "src/monitor_provider.h"
+  "src/platform_types.h"
+  "src/unsupported_backend.h"
+  "src/window_provider.h"
 )
+
+find_package(Threads REQUIRED)
+
+# Settings of the plugin and of its tests.
+function(apply_plugin_settings TARGET)
+  target_compile_features(${TARGET} PRIVATE cxx_std_20)
+  target_include_directories(${TARGET} PRIVATE
+    ${DSR_COMMON_INCLUDE_DIRS}
+    "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(${TARGET} PRIVATE
+    flutter PkgConfig::GTK desktop_screen_recorder_webp Threads::Threads)
+endfunction()
+
+# libflutter_linux_gtk.so exports an incomplete set of _Unwind_* functions. An
+# executable that loads it before libgcc_s gets a mix of two unwinders, and the
+# first C++ exception that is thrown ends the process, even inside a try block.
+# Naming libgcc_s first gives the whole process the complete set.
+set(DSR_UNWINDER_LINK_OPTIONS
+  "LINKER:--push-state,--no-as-needed" "-lgcc_s" "LINKER:--pop-state")
+
+# The plugin is a shared library, so libwebp must be position independent.
+set_target_properties(desktop_screen_recorder_webp PROPERTIES
+  POSITION_INDEPENDENT_CODE ON
+  C_VISIBILITY_PRESET hidden)
 
 # Define the plugin library target. Its name must not be changed (see comment
 # on PLUGIN_NAME above).
 add_library(${PLUGIN_NAME} SHARED
+  "desktop_screen_recorder_plugin.cc"
   ${PLUGIN_SOURCES}
 )
 
@@ -38,8 +82,11 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 # dependencies here.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(${PLUGIN_NAME} PRIVATE flutter)
-target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GTK)
+apply_plugin_settings(${PLUGIN_NAME})
+# The load order is decided by the executable, so this applies to the app.
+target_link_options(${PLUGIN_NAME} INTERFACE ${DSR_UNWINDER_LINK_OPTIONS})
+# Do not export the symbols of libwebp, which the app may also use.
+target_link_options(${PLUGIN_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
@@ -55,13 +102,12 @@ set(desktop_screen_recorder_bundled_libraries
 # Only enable test builds when building the example (which sets this variable)
 # so that plugin clients aren't building the tests.
 if (${include_${PROJECT_NAME}_tests})
-if(${CMAKE_VERSION} VERSION_LESS "3.11.0")
-message("Unit tests require CMake 3.11.0 or later")
-else()
 set(TEST_RUNNER "${PROJECT_NAME}_test")
 enable_testing()
 
 # Add the Google Test dependency.
+# googletest 1.11.0 asks for a CMake version that CMake 4 no longer supports.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 include(FetchContent)
 FetchContent_Declare(
   googletest
@@ -77,18 +123,20 @@ FetchContent_MakeAvailable(googletest)
 # The plugin's exported API is not very useful for unit testing, so build the
 # sources directly into the test binary rather than using the shared library.
 add_executable(${TEST_RUNNER}
-  test/desktop_screen_recorder_plugin_test.cc
+  ${DSR_COMMON_TEST_SOURCES}
+  test/channel_handler_test.cc
+  test/fake_providers.h
+  test/main_context_dispatcher_test.cc
+  test/unsupported_backend_test.cc
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
-target_include_directories(${TEST_RUNNER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(${TEST_RUNNER} PRIVATE flutter)
-target_link_libraries(${TEST_RUNNER} PRIVATE PkgConfig::GTK)
+apply_plugin_settings(${TEST_RUNNER})
 target_link_libraries(${TEST_RUNNER} PRIVATE gtest_main gmock)
+target_link_options(${TEST_RUNNER} PRIVATE ${DSR_UNWINDER_LINK_OPTIONS})
 
 # Enable automatic test discovery.
 include(GoogleTest)
 gtest_discover_tests(${TEST_RUNNER})
 
-endif()  # CMake version check
 endif()  # include_${PROJECT_NAME}_tests
