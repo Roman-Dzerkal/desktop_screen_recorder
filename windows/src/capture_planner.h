@@ -71,11 +71,13 @@ class CapturePlanner {
   std::map<HWND, winrt::Windows::Graphics::Capture::GraphicsCaptureItem> window_items_;
 };
 
-// Crops to |plan.crop| and scales down to |resolution|, or passes frames
-// through when neither changes them and the content cannot be resized.
+// Crops to |plan.crop|, scales down to |resolution| and converts to |format|,
+// or passes BGRA frames through when nothing changes them and the content
+// cannot be resized.
 std::unique_ptr<IFrameProcessor> CreateFrameProcessor(winrt::com_ptr<ID3D11Device> device,
                                                       const CapturePlan& plan,
-                                                      VideoResolution resolution);
+                                                      VideoResolution resolution,
+                                                      PixelFormat format = PixelFormat::kBgra);
 
 }  // namespace desktop_screen_recorder
 

@@ -17,8 +17,9 @@ namespace desktop_screen_recorder {
 
 // H.264 / MP4 encoder based on the Media Foundation Sink Writer.
 //
-// Frames are read back from the GPU into system memory (RGB32) and the Sink
-// Writer converts and encodes them. With |allow_hardware| a hardware encoder
+// Frames are read back from the GPU into system memory and the Sink Writer
+// encodes them. NV12 frames (converted on the GPU) go to the encoder as they
+// are; RGB32 frames are converted to NV12 by the Sink Writer on the CPU. With |allow_hardware| a hardware encoder
 // is tried first, then the software one.
 //
 // With VideoEncoderConfig::audio it also writes an AAC track (IAudioSink),
@@ -61,6 +62,7 @@ class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
   DWORD stream_index_ = 0;
   DWORD audio_stream_index_ = 0;
   std::optional<AudioStreamConfig> audio_;
+  PixelFormat format_ = PixelFormat::kBgra;
   uint32_t width_ = 0;
   uint32_t height_ = 0;
   uint32_t fps_ = 0;

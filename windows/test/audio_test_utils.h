@@ -126,6 +126,7 @@ inline bool ReadAudioTrack(const std::wstring& path, AudioTrack* track) {
 struct VideoFrameSample {
   int64_t time_hns;
   uint8_t center_red;  // Red channel of the center pixel.
+  uint32_t center_argb;  // The center pixel as 0xAARRGGBB.
 };
 
 // Decodes the video of a file to RGB32 and returns the center pixel's red
@@ -160,7 +161,9 @@ inline std::vector<VideoFrameSample> ReadCenterRed(const std::wstring& path) {
           BYTE* data = nullptr;
           buffer->Lock(&data, nullptr, nullptr);
           const BYTE* pixel = data + (size_t{height / 2} * width + width / 2) * 4;
-          frames.push_back({timestamp, pixel[2]});
+          frames.push_back({timestamp, pixel[2],
+                            0xFF000000u | uint32_t{pixel[2]} << 16 | uint32_t{pixel[1]} << 8 |
+                                pixel[0]});
           buffer->Unlock();
         }
         if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;

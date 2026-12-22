@@ -1,11 +1,16 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <optional>
 #include <vector>
 
 #include "src/d3d11_device.h"
 #include "src/mf_video_encoder.h"
 #include "src/recorder_error.h"
+#include "src/video_processor_scaler.h"
+#include "test/audio_test_utils.h"
 #include "test/test_utils.h"
 
 namespace desktop_screen_recorder {
@@ -104,6 +109,89 @@ TEST(MfVideoEncoderTest, HardwareAllowedWritesPlayableMp4) {
   EXPECT_EQ(info.subtype, MFVideoFormat_H264);
   EXPECT_EQ(info.width, 1280u);
   EXPECT_EQ(info.frames, 30);
+}
+
+
+namespace {
+
+// Encodes 10 frames of a solid |color| (ARGB) given to the encoder as
+// |format| (NV12 converted by the GPU scaler, or BGRA), decodes the file and
+// returns the center pixel of the middle frame.
+uint32_t RoundTrip(uint32_t color, PixelFormat format, bool allow_hardware) {
+  TempFile file(L"color.mp4");
+  auto device = CreateD3D11Device();
+  auto bgra = CreateSolidTexture(device.get(), 256, 144, color);
+  VideoProcessorScaler scaler(device, {256, 144}, std::nullopt, format);
+  MfVideoEncoder encoder(device, allow_hardware);
+  VideoEncoderConfig config{file.path(), 256, 144, 30, kTestBitrate};
+  config.format = format;
+  encoder.Open(config);
+  for (int i = 0; i < 10; ++i) {
+    encoder.WriteFrame(scaler.Process(bgra.get(), {256, 144}), i * kHnsPerSecond / 30,
+                       kHnsPerSecond / 30);
+  }
+  encoder.Finalize();
+  const std::vector<VideoFrameSample> frames = ReadCenterRed(file.path());
+  return frames.empty() ? 0 : frames[frames.size() / 2].center_argb;
+}
+
+int WorstChannelError(uint32_t actual, uint32_t expected) {
+  int worst = 0;
+  for (int shift = 0; shift < 24; shift += 8) {
+    worst = std::max(worst, std::abs(int((actual >> shift) & 0xFF) - int((expected >> shift) & 0xFF)));
+  }
+  return worst;
+}
+
+}  // namespace
+
+class EncoderColorTest : public ::testing::TestWithParam<bool> {};
+
+// NV12 frames converted on the GPU keep their colors through the encoder and
+// a decoder, as BGRA frames converted by the Sink Writer do. Prints both.
+TEST_P(EncoderColorTest, Nv12FramesKeepTheirColors) {
+  const bool hardware = GetParam();
+  const uint32_t colors[] = {0xFF3366CC, 0xFFC08040, 0xFFFF0000, 0xFF00FF00,
+                             0xFF0000FF, 0xFFFFFFFF, 0xFF808080, 0xFF101010};
+  for (uint32_t color : colors) {
+    SCOPED_TRACE(::testing::Message() << std::hex << color);
+    const uint32_t nv12 = RoundTrip(color, PixelFormat::kNv12, hardware);
+    const uint32_t bgra = RoundTrip(color, PixelFormat::kBgra, hardware);
+    std::printf("  %s %08X: NV12 %08X (error %d), BGRA %08X (error %d)\n",
+                hardware ? "hw" : "sw", color, nv12, WorstChannelError(nv12, color), bgra,
+                WorstChannelError(bgra, color));
+    EXPECT_LE(WorstChannelError(nv12, color), 6) << std::hex << nv12;
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(SoftwareAndHardware, EncoderColorTest, ::testing::Values(false, true),
+                         [](const auto& info) { return info.param ? "Hardware" : "Software"; });
+
+TEST(MfVideoEncoderTest, Nv12StreamIsMarkedBt709StudioRange) {
+  TempFile file(L"nv12_marked.mp4");
+  auto device = CreateD3D11Device();
+  auto bgra = CreateSolidTexture(device.get(), 256, 144, 0xFF3366CC);
+  VideoProcessorScaler scaler(device, {256, 144}, std::nullopt, PixelFormat::kNv12);
+  MfVideoEncoder encoder(device, /*allow_hardware=*/false);
+  VideoEncoderConfig config{file.path(), 256, 144, 30, kTestBitrate};
+  config.format = PixelFormat::kNv12;
+  encoder.Open(config);
+  encoder.WriteFrame(scaler.Process(bgra.get(), {256, 144}), 0, kHnsPerSecond / 30);
+  encoder.Finalize();
+
+  ASSERT_TRUE(SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE)));
+  {
+    winrt::com_ptr<IMFSourceReader> reader;
+    ASSERT_TRUE(SUCCEEDED(MFCreateSourceReaderFromURL(file.path().c_str(), nullptr, reader.put())));
+    winrt::com_ptr<IMFMediaType> type;
+    ASSERT_TRUE(SUCCEEDED(reader->GetNativeMediaType(
+        static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, type.put())));
+    EXPECT_EQ(MFGetAttributeUINT32(type.get(), MF_MT_YUV_MATRIX, 0),
+              UINT32{MFVideoTransferMatrix_BT709});
+    EXPECT_EQ(MFGetAttributeUINT32(type.get(), MF_MT_VIDEO_NOMINAL_RANGE, 0),
+              UINT32{MFNominalRange_16_235});
+  }
+  MFShutdown();
 }
 
 TEST(MfVideoEncoderTest, ZeroBitrateIsRejected) {

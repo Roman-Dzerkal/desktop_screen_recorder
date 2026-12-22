@@ -80,7 +80,8 @@ winrt::Windows::Graphics::Capture::GraphicsCaptureItem CapturePlanner::Item(HWND
 
 std::unique_ptr<IFrameProcessor> CreateFrameProcessor(winrt::com_ptr<ID3D11Device> device,
                                                       const CapturePlan& plan,
-                                                      VideoResolution resolution) {
+                                                      VideoResolution resolution,
+                                                      PixelFormat format) {
   const VideoSize capture{plan.capture->width(), plan.capture->height()};
   const std::optional<FrameRect>& crop = plan.crop;
   const VideoSize content = crop ? VideoSize{crop->width, crop->height} : capture;
@@ -88,11 +89,12 @@ std::unique_ptr<IFrameProcessor> CreateFrameProcessor(winrt::com_ptr<ID3D11Devic
   const bool whole_frame =
       !crop || (crop->x == 0 && crop->y == 0 && crop->width == capture.width &&
                 crop->height == capture.height);
-  if (!plan.resizable && whole_frame && output.width == capture.width &&
+  if (format == PixelFormat::kBgra && !plan.resizable && whole_frame &&
+      output.width == capture.width &&
       output.height == capture.height) {
     return std::make_unique<PassthroughProcessor>(output);
   }
-  return std::make_unique<VideoProcessorScaler>(std::move(device), output, crop);
+  return std::make_unique<VideoProcessorScaler>(std::move(device), output, crop, format);
 }
 
 }  // namespace desktop_screen_recorder

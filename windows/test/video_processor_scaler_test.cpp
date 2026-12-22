@@ -231,6 +231,20 @@ TEST_F(VideoProcessorScalerTest, CropOutsideTheContentGivesBlackFrame) {
   EXPECT_TRUE(Near(out.At(8, 8), kBlack)) << std::hex << out.At(8, 8);
 }
 
+TEST_F(VideoProcessorScalerTest, HardwareGpuCanOutputNv12) {
+  EXPECT_TRUE(CanOutputNv12(device_.get()));
+}
+
+// WARP, the software rasterizer, has no video processor: recording then
+// falls back to BGRA frames.
+TEST_F(VideoProcessorScalerTest, WarpCannotOutputNv12) {
+  winrt::com_ptr<ID3D11Device> warp;
+  ASSERT_TRUE(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                                          D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                          D3D11_SDK_VERSION, warp.put(), nullptr, nullptr)));
+  EXPECT_FALSE(CanOutputNv12(warp.get()));
+}
+
 TEST_F(VideoProcessorScalerTest, OutputsBgraByDefault) {
   VideoProcessorScaler scaler(device_, {33, 17});
   EXPECT_EQ(scaler.output_format(), PixelFormat::kBgra);

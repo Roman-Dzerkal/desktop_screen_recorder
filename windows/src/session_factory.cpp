@@ -4,6 +4,7 @@
 #include "audio_recorder.h"
 #include "mf_video_encoder.h"
 #include "recording_session.h"
+#include "video_processor_scaler.h"
 #include "wasapi_audio_source.h"
 
 namespace desktop_screen_recorder {
@@ -35,7 +36,11 @@ std::unique_ptr<IRecordingSession> WgcSessionFactory::Create(const RecordingOpti
   auto device = planner_->Device();
   CapturePlan plan =
       planner_->Plan(options.source, CaptureOptions{options.show_cursor, options.show_border});
-  auto processor = CreateFrameProcessor(device, plan, options.resolution);
+  // NV12 converted on the GPU: 2.7x less data read back per frame and no
+  // color conversion on the CPU. BGRA (converted by the Sink Writer) when the
+  // GPU cannot output NV12.
+  const PixelFormat format = CanOutputNv12(device.get()) ? PixelFormat::kNv12 : PixelFormat::kBgra;
+  auto processor = CreateFrameProcessor(device, plan, options.resolution, format);
   // Software H.264 unless the caller opts in: the NVIDIA hardware encoder MFT
   // leaked ~7 OS handles per recording in the stress test, while the software
   // encoder leaks none. Software costs more CPU (about one core at 1080p60).

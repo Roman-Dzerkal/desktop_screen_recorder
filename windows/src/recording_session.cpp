@@ -50,7 +50,8 @@ void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_er
   }
   video_size_ = encoder_->Open(
       {options.output_path, output.width, output.height, fps_,
-       BitrateFor(options.quality, output.width, output.height, fps_), audio_config});
+       BitrateFor(options.quality, output.width, output.height, fps_), audio_config,
+       processor_->output_format()});
   if (audio_ && audio_file_) {
     audio_file_->Open(*audio_config);
     fanout_.emplace(std::vector<IAudioSink*>{audio_sink_, audio_file_.get()});
