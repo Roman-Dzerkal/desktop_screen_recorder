@@ -125,7 +125,7 @@ RecordingSummary RecordingSession::Stop() {
     throw RecorderErrorException(*error);
   }
   encoder_->Finalize();
-  return {video_size_.width, video_size_.height, TimestampHns(frames)};
+  return {video_size_.width, video_size_.height, TimestampHns(frames), encoder_->info()};
 }
 
 void RecordingSession::Pause() {

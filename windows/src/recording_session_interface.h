@@ -10,6 +10,7 @@
 #include "capture_target.h"
 #include "resolution_policy.h"
 #include "recorder_error.h"
+#include "video_encoder.h"
 
 namespace desktop_screen_recorder {
 
@@ -53,6 +54,7 @@ struct RecordingSummary {
   uint32_t width;
   uint32_t height;
   int64_t duration_hns;  // Length of the video timeline.
+  EncoderInfo encoder;  // The H.264 encoder that was used.
 };
 
 // One recording from start to a finalized file.

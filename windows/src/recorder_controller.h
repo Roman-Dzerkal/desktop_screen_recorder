@@ -34,6 +34,7 @@ struct RecordingResult {
   int64_t duration_hns;
   EndReason end_reason = EndReason::kStopRequested;
   std::optional<std::wstring> audio_path;  // The separate audio file, if any.
+  EncoderInfo encoder;  // The H.264 encoder that was used.
 };
 
 // Owns the recorder state machine and enforces one session at a time:
