@@ -140,6 +140,32 @@ void main() {
     );
   });
 
+  testWidgets('lists and records the app window', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final windows = await recorder.getWindows();
+    expect(windows, isNotEmpty);
+    final app = windows.firstWhere(
+      (w) => w.processName.toLowerCase() == 'desktop_screen_recorder_example.exe',
+    );
+    final finished = recorder.finishedRecordings.first;
+
+    final path = '${directory.path}\\window.mp4';
+    await recorder.startRecording(RecordingOptions(outputPath: path, source: WindowSource(app.id)));
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final result = await recorder.stopRecording();
+    expect(result.width, greaterThan(0));
+    expect(result.endReason, RecordingEndReason.stopRequested);
+    expect(await finished, result);
+    expect(File(path).lengthSync(), greaterThan(0));
+
+    await expectLater(
+      recorder.startRecording(RecordingOptions(outputPath: path, source: const WindowSource(1))),
+      throwsA(
+          isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.windowNotFound)),
+    );
+  });
+
   testWidgets('records with the hardware encoder allowed',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();

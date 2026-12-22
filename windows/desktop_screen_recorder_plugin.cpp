@@ -16,6 +16,7 @@
 #include "src/session_factory.h"
 #include "src/string_utils.h"
 #include "src/win32_monitor_provider.h"
+#include "src/win32_window_provider.h"
 #include "src/window_ui_dispatcher.h"
 
 namespace desktop_screen_recorder {
@@ -87,8 +88,29 @@ std::variant<CaptureTarget, RecorderError> ParseRegion(const EncodableMap& sourc
                                 static_cast<uint32_t>(values[3])}};
 }
 
+// The map Dart reads as RecordingResult.
+EncodableValue ResultMap(const RecordingResult& recording) {
+  return EncodableValue(EncodableMap{
+      {EncodableValue("path"), EncodableValue(WideToUtf8(recording.path))},
+      // 100 ns units -> microseconds.
+      {EncodableValue("durationMicros"),
+       EncodableValue(static_cast<int64_t>(recording.duration_hns / 10))},
+      {EncodableValue("width"), EncodableValue(static_cast<int32_t>(recording.width))},
+      {EncodableValue("height"), EncodableValue(static_cast<int32_t>(recording.height))},
+      {EncodableValue("endReason"), EncodableValue(EndReasonName(recording.end_reason))},
+  });
+}
+
+std::variant<CaptureTarget, RecorderError> ParseWindow(const EncodableMap& source) {
+  const std::optional<int64_t> id = AsInteger(Find(source, "windowId"));
+  if (!id || *id == 0) {
+    return RecorderError{ErrorCode::kWindowNotFound,
+                         "Invalid argument: windowId must be a non-zero integer.", std::nullopt};
+  }
+  return WindowTarget{WindowHandle(*id)};
+}
+
 // Decodes the `source` argument. Absent or null means the primary monitor.
-// TODO(0.3.0): window sources.
 std::variant<CaptureTarget, RecorderError> ParseSource(const EncodableValue* value) {
   if (!value || value->IsNull()) return MonitorTarget{};
   const auto* source = std::get_if<EncodableMap>(value);
@@ -103,9 +125,10 @@ std::variant<CaptureTarget, RecorderError> ParseSource(const EncodableValue* val
     if (auto* error = std::get_if<RecorderError>(&monitor_id)) return *error;
     return MonitorTarget{std::move(std::get<std::wstring>(monitor_id))};
   }
+  if (*type == "window") return ParseWindow(*source);
   if (*type == "region") return ParseRegion(*source);
   return RecorderError{ErrorCode::kCaptureUnavailable,
-                       "Capture source \"" + *type + "\" is not supported yet.", std::nullopt};
+                       "Unknown capture source type \"" + *type + "\".", std::nullopt};
 }
 
 }  // namespace
@@ -116,7 +139,8 @@ void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
   auto monitors = std::make_shared<const Win32MonitorProvider>();
   auto plugin = std::make_unique<DesktopScreenRecorderPlugin>(
       std::make_unique<WindowUiDispatcher>(registrar), monitors,
-      [factory = std::make_shared<MonitorSessionFactory>(monitors)](
+      std::make_shared<const Win32WindowProvider>(),
+      [factory = std::make_shared<WgcSessionFactory>(monitors)](
           const RecordingOptions& options) { return factory->Create(options); });
   DesktopScreenRecorderPlugin* plugin_pointer = plugin.get();
 
@@ -153,14 +177,17 @@ void DesktopScreenRecorderPlugin::RegisterWithRegistrar(
 DesktopScreenRecorderPlugin::DesktopScreenRecorderPlugin(
     std::unique_ptr<IUiDispatcher> dispatcher,
     std::shared_ptr<const IMonitorProvider> monitors,
+    std::shared_ptr<const IWindowProvider> windows,
     RecorderController::SessionFactory session_factory)
     : dispatcher_(std::move(dispatcher)),
       monitors_(std::move(monitors)),
+      windows_(std::move(windows)),
       controller_(std::make_unique<RecorderController>(
           std::move(session_factory),
           [this](RecordingState state, const RecorderError* async_error) {
             OnStateChanged(state, async_error);
-          })) {}
+          },
+          [this](const RecordingResult& result) { OnRecordingFinished(result); })) {}
 
 DesktopScreenRecorderPlugin::~DesktopScreenRecorderPlugin() = default;
 
@@ -172,6 +199,8 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
 
   if (method == "getMonitors") {
     HandleGetMonitors(std::move(shared_result));
+  } else if (method == "getWindows") {
+    HandleGetWindows(std::move(shared_result));
   } else if (method == "startRecording") {
     HandleStartRecording(method_call.arguments(), std::move(shared_result));
   } else if (method == "stopRecording") {
@@ -194,6 +223,23 @@ void DesktopScreenRecorderPlugin::HandleGetMonitors(Result result) {
         {EncodableValue("width"), EncodableValue(static_cast<int32_t>(monitor.width))},
         {EncodableValue("height"), EncodableValue(static_cast<int32_t>(monitor.height))},
         {EncodableValue("isPrimary"), EncodableValue(monitor.is_primary)},
+    });
+  }
+  result->Success(EncodableValue(std::move(list)));
+}
+
+void DesktopScreenRecorderPlugin::HandleGetWindows(Result result) {
+  flutter::EncodableList list;
+  for (const WindowInfo& window : windows_->List()) {
+    list.push_back(EncodableMap{
+        {EncodableValue("id"), EncodableValue(WindowId(window.handle))},
+        {EncodableValue("title"), EncodableValue(WideToUtf8(window.title))},
+        {EncodableValue("processName"), EncodableValue(WideToUtf8(window.process_name))},
+        {EncodableValue("x"), EncodableValue(window.x)},
+        {EncodableValue("y"), EncodableValue(window.y)},
+        {EncodableValue("width"), EncodableValue(static_cast<int32_t>(window.width))},
+        {EncodableValue("height"), EncodableValue(static_cast<int32_t>(window.height))},
+        {EncodableValue("isMinimized"), EncodableValue(window.is_minimized)},
     });
   }
   result->Success(EncodableValue(std::move(list)));
@@ -257,15 +303,7 @@ void DesktopScreenRecorderPlugin::HandleStopRecording(Result result) {
         result->Error(ErrorCodeName(error->code), error->message, ErrorDetails(*error));
         return;
       }
-      const auto& recording = std::get<RecordingResult>(outcome);
-      result->Success(EncodableValue(EncodableMap{
-          {EncodableValue("path"), EncodableValue(WideToUtf8(recording.path))},
-          // 100 ns units -> microseconds.
-          {EncodableValue("durationMicros"),
-           EncodableValue(static_cast<int64_t>(recording.duration_hns / 10))},
-          {EncodableValue("width"), EncodableValue(static_cast<int32_t>(recording.width))},
-          {EncodableValue("height"), EncodableValue(static_cast<int32_t>(recording.height))},
-      }));
+      result->Success(ResultMap(std::get<RecordingResult>(outcome)));
     });
   });
 }
@@ -285,6 +323,12 @@ void DesktopScreenRecorderPlugin::OnStateChanged(RecordingState state,
     if (error) {
       event_sink_->Error(ErrorCodeName(error->code), error->message, ErrorDetails(*error));
     }
+  });
+}
+
+void DesktopScreenRecorderPlugin::OnRecordingFinished(const RecordingResult& result) {
+  dispatcher_->Post([this, event = ResultMap(result)] {
+    if (event_sink_) event_sink_->Success(event);
   });
 }
 

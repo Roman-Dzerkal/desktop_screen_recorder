@@ -6,13 +6,16 @@
 
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "desktop_screen_recorder_plugin.h"
 #include "src/string_utils.h"
 #include "test/fake_monitor_provider.h"
 #include "test/fake_recording_session.h"
+#include "test/fake_window_provider.h"
 
 namespace desktop_screen_recorder {
 namespace test {
@@ -30,6 +33,42 @@ class InlineDispatcher final : public IUiDispatcher {
   void Post(std::function<void()> task) override { task(); }
 };
 
+// Collects events sent to Dart. Thread-safe: the controller sends from
+// background threads through the InlineDispatcher.
+class RecordingSink final : public flutter::EventSink<EncodableValue> {
+ public:
+  std::vector<EncodableValue> events() {
+    std::lock_guard lock(mutex_);
+    return events_;
+  }
+  int ResultCount() {
+    std::lock_guard lock(mutex_);
+    int count = 0;
+    for (const auto& event : events_) count += std::holds_alternative<EncodableMap>(event);
+    return count;
+  }
+  int error_count() {
+    std::lock_guard lock(mutex_);
+    return errors_;
+  }
+
+ protected:
+  void SuccessInternal(const EncodableValue* event) override {
+    std::lock_guard lock(mutex_);
+    events_.push_back(event ? *event : EncodableValue());
+  }
+  void ErrorInternal(const std::string&, const std::string&, const EncodableValue*) override {
+    std::lock_guard lock(mutex_);
+    ++errors_;
+  }
+  void EndOfStreamInternal() override {}
+
+ private:
+  std::mutex mutex_;
+  std::vector<EncodableValue> events_;
+  int errors_ = 0;
+};
+
 struct Reply {
   bool success = false;
   bool not_implemented = false;
@@ -42,7 +81,8 @@ class PluginTest : public ::testing::Test {
   PluginTest()
       : control_(std::make_shared<FakeSessionControl>()),
         monitors_(std::make_shared<FakeMonitorProvider>()),
-        plugin_(std::make_unique<InlineDispatcher>(), monitors_, FakeFactory(control_)) {}
+        windows_(std::make_shared<FakeWindowProvider>()),
+        plugin_(std::make_unique<InlineDispatcher>(), monitors_, windows_, FakeFactory(control_)) {}
 
   Reply Call(const std::string& method,
              EncodableValue arguments = EncodableValue()) {
@@ -95,6 +135,7 @@ class PluginTest : public ::testing::Test {
 
   std::shared_ptr<FakeSessionControl> control_;
   std::shared_ptr<FakeMonitorProvider> monitors_;
+  std::shared_ptr<FakeWindowProvider> windows_;
   DesktopScreenRecorderPlugin plugin_;
 };
 
@@ -318,6 +359,82 @@ TEST_F(PluginTest, MonitorNotFoundFromFactoryReachesDart) {
       RecorderError{ErrorCode::kMonitorNotFound, "unplugged", std::nullopt};
   EXPECT_EQ(Call("startRecording", StartArgs("a.mp4", 30)).error_code, "monitorNotFound");
   EXPECT_EQ(std::get<std::string>(Call("getState").value), "error");
+}
+
+TEST_F(PluginTest, GetWindowsReturnsWindowMaps) {
+  const Reply reply = Call("getWindows");
+  ASSERT_TRUE(reply.success);
+  const auto& list = std::get<flutter::EncodableList>(reply.value);
+  ASSERT_EQ(list.size(), 2u);
+
+  const auto& notepad = std::get<EncodableMap>(list[0]);
+  EXPECT_EQ(std::get<int64_t>(notepad.at(EncodableValue("id"))), 0x10010);
+  EXPECT_EQ(std::get<std::string>(notepad.at(EncodableValue("title"))), "Untitled - Notepad");
+  EXPECT_EQ(std::get<std::string>(notepad.at(EncodableValue("processName"))), "notepad.exe");
+  EXPECT_EQ(std::get<int32_t>(notepad.at(EncodableValue("x"))), -8);
+  EXPECT_EQ(std::get<int32_t>(notepad.at(EncodableValue("width"))), 1200);
+  EXPECT_FALSE(std::get<bool>(notepad.at(EncodableValue("isMinimized"))));
+
+  const auto& minimized = std::get<EncodableMap>(list[1]);
+  EXPECT_EQ(std::get<std::string>(minimized.at(EncodableValue("title"))),
+            "\xD0\x97\xD0\xB0\xD0\xBC\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB8")  // UTF-8.
+      << "Titles are sent as UTF-8";
+  EXPECT_TRUE(std::get<bool>(minimized.at(EncodableValue("isMinimized"))));
+}
+
+TEST_F(PluginTest, StartRecordingPassesWindowToFactory) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("source")] = EncodableValue(EncodableMap{
+      {EncodableValue("type"), EncodableValue("window")},
+      {EncodableValue("windowId"), EncodableValue(int64_t{0x10010})},
+  });
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  const auto* window = std::get_if<WindowTarget>(&control_->last_options.source);
+  ASSERT_NE(window, nullptr);
+  EXPECT_EQ(window->window, reinterpret_cast<HWND>(static_cast<intptr_t>(0x10010)));
+}
+
+TEST_F(PluginTest, InvalidWindowIdIsWindowNotFound) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  for (const EncodableValue& id : {EncodableValue(0), EncodableValue("1"), EncodableValue()}) {
+    args[EncodableValue("source")] = EncodableValue(EncodableMap{
+        {EncodableValue("type"), EncodableValue("window")},
+        {EncodableValue("windowId"), id},
+    });
+    EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "windowNotFound");
+  }
+  EXPECT_EQ(control_->created, 0);
+}
+
+TEST_F(PluginTest, SendsAResultEventForEveryFinishedRecording) {
+  auto sink = std::make_unique<RecordingSink>();
+  RecordingSink* events = sink.get();
+  plugin_.SetEventSink(std::move(sink));
+
+  ASSERT_TRUE(Call("startRecording", StartArgs("C:\\v\\a.mp4", 30)).success);
+  ASSERT_TRUE(Call("stopRecording").success);
+  ASSERT_TRUE(Call("startRecording", StartArgs("C:\\v\\b.mp4", 30)).success);
+  control_->CloseSourceAsync();
+  ASSERT_TRUE(WaitUntil([&] { return events->ResultCount() == 2; }));
+  EXPECT_EQ(Call("stopRecording").error_code, "notRecording")
+      << "The recording already finished on its own";
+
+  const std::vector<EncodableValue> all = events->events();
+  std::vector<std::string> states;
+  std::vector<EncodableMap> results;
+  for (const EncodableValue& event : all) {
+    if (const auto* state = std::get_if<std::string>(&event)) states.push_back(*state);
+    if (const auto* result = std::get_if<EncodableMap>(&event)) results.push_back(*result);
+  }
+  EXPECT_EQ(states, (std::vector<std::string>{"starting", "recording", "stopping", "idle",
+                                              "starting", "recording", "stopping", "idle"}));
+  ASSERT_EQ(results.size(), 2u);
+  EXPECT_EQ(std::get<std::string>(results[0].at(EncodableValue("path"))), "C:\\v\\a.mp4");
+  EXPECT_EQ(std::get<std::string>(results[0].at(EncodableValue("endReason"))), "stopRequested");
+  EXPECT_EQ(std::get<std::string>(results[1].at(EncodableValue("path"))), "C:\\v\\b.mp4");
+  EXPECT_EQ(std::get<std::string>(results[1].at(EncodableValue("endReason"))), "sourceClosed");
+  EXPECT_EQ(std::get<int64_t>(results[1].at(EncodableValue("durationMicros"))), 2'000'000);
+  EXPECT_EQ(events->error_count(), 0);
 }
 
 TEST_F(PluginTest, UnknownMethodIsNotImplemented) {

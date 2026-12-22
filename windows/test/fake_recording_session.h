@@ -22,10 +22,21 @@ struct FakeSessionControl {
   std::optional<RecorderError> start_error;
   std::optional<RecorderError> stop_error;
   IRecordingSession::ErrorHandler on_error;  // Of the last started session.
+  IRecordingSession::ClosedHandler on_source_closed;  // Of the last started session.
   RecordingSummary summary{1920, 1080, 20'000'000};
   std::atomic<int> created{0};
   std::atomic<int> stopped{0};
   RecordingOptions last_options;  // Passed to the factory last time.
+
+  // Simulates the recorded window being closed, from a background thread.
+  void CloseSourceAsync() {
+    IRecordingSession::ClosedHandler handler;
+    {
+      std::lock_guard lock(mutex);
+      handler = on_source_closed;
+    }
+    std::thread([handler] { handler(); }).join();
+  }
 
   // Simulates a failure while recording, from a background thread.
   void FailAsync(RecorderError error) {
@@ -45,10 +56,12 @@ class FakeRecordingSession final : public IRecordingSession {
     ++control_->created;
   }
 
-  void Start(const RecordingOptions&, ErrorHandler on_error) override {
+  void Start(const RecordingOptions&, ErrorHandler on_error,
+             ClosedHandler on_source_closed) override {
     std::lock_guard lock(control_->mutex);
     if (control_->start_error) throw RecorderErrorException(*control_->start_error);
     control_->on_error = std::move(on_error);
+    control_->on_source_closed = std::move(on_source_closed);
   }
 
   RecordingSummary Stop() override {

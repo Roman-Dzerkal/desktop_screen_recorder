@@ -41,13 +41,18 @@ struct RecordingSummary {
 class IRecordingSession {
  public:
   using ErrorHandler = std::function<void(const RecorderError&)>;
+  using ClosedHandler = std::function<void()>;
 
   virtual ~IRecordingSession() = default;
 
-  // Opens the output and starts recording. |on_error| is called at most once,
-  // from a background thread, if recording fails later.
+  // Opens the output and starts recording. From a background thread,
+  // |on_error| is called at most once if recording fails later, and
+  // |on_source_closed| at most once if the recorded monitor or window goes
+  // away. After |on_source_closed| no more frames are written, and Stop()
+  // finalizes the file normally. Either handler may be null.
   // Throws RecorderErrorException.
-  virtual void Start(const RecordingOptions& options, ErrorHandler on_error) = 0;
+  virtual void Start(const RecordingOptions& options, ErrorHandler on_error,
+                     ClosedHandler on_source_closed) = 0;
 
   // Stops recording and returns only after the file is complete.
   // Throws RecorderErrorException, including an error that ended the

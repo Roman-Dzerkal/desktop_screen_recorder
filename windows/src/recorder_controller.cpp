@@ -47,6 +47,14 @@ RecorderError CurrentError(ErrorCode fallback) {
 
 }  // namespace
 
+const char* EndReasonName(EndReason reason) {
+  switch (reason) {
+    case EndReason::kStopRequested: return "stopRequested";
+    case EndReason::kSourceClosed: return "sourceClosed";
+  }
+  return "stopRequested";
+}
+
 const char* RecordingStateName(RecordingState state) {
   switch (state) {
     case RecordingState::kIdle: return "idle";
@@ -58,10 +66,11 @@ const char* RecordingStateName(RecordingState state) {
   return "error";
 }
 
-RecorderController::RecorderController(SessionFactory factory,
-                                       StateListener listener)
+RecorderController::RecorderController(SessionFactory factory, StateListener listener,
+                                       FinishedListener on_finished)
     : factory_(std::move(factory)),
       listener_(std::move(listener)),
+      on_finished_(std::move(on_finished)),
       // Sessions use WinRT/COM objects from this thread.
       executor_([] { winrt::init_apartment(winrt::apartment_type::multi_threaded); },
                 [] { winrt::uninit_apartment(); }) {}
@@ -97,6 +106,7 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
       return;
     }
     generation = ++generation_;
+    close_pending_ = false;
     SetStateLocked(RecordingState::kStarting);
   }
 
@@ -105,9 +115,9 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
     std::optional<RecorderError> error;
     try {
       auto session = factory_(options);
-      session->Start(options, [this, generation](const RecorderError& e) {
-        OnSessionError(generation, e);
-      });
+      session->Start(
+          options, [this, generation](const RecorderError& e) { OnSessionError(generation, e); },
+          [this, generation] { OnSourceClosed(generation); });
       session_ = std::move(session);
       output_path_ = options.output_path;
     } catch (...) {
@@ -120,6 +130,12 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
         SetStateLocked(RecordingState::kError);
       } else if (state_ == RecordingState::kStarting) {
         SetStateLocked(RecordingState::kRecording);
+        if (close_pending_) {
+          // The source closed while starting: finish right away. Queued
+          // behind this task, so Start() still reports success first.
+          SetStateLocked(RecordingState::kStopping);
+          executor_.Post([this] { FinishSession(EndReason::kSourceClosed); });
+        }
       } else {
         // The session failed while starting; OnSessionError already moved
         // to the error state and queued its cleanup.
@@ -144,24 +160,48 @@ void RecorderController::Stop(StopCallback done) {
   }
 
   executor_.Post([this, done = std::move(done)] {
-    std::variant<RecordingResult, RecorderError> outcome;
-    try {
-      const RecordingSummary summary = session_->Stop();
-      outcome = RecordingResult{output_path_, summary.width, summary.height,
-                                summary.duration_hns};
-    } catch (...) {
-      outcome = CurrentError(ErrorCode::kFinalizationFailed);
-    }
-    session_.reset();
-
-    {
-      std::lock_guard lock(mutex_);
-      SetStateLocked(std::holds_alternative<RecordingResult>(outcome)
-                         ? RecordingState::kIdle
-                         : RecordingState::kError);
-    }
-    done(std::move(outcome));
+    done(FinishSession(EndReason::kStopRequested));
   });
+}
+
+std::variant<RecordingResult, RecorderError> RecorderController::FinishSession(
+    EndReason reason) {
+  std::variant<RecordingResult, RecorderError> outcome;
+  try {
+    const RecordingSummary summary = session_->Stop();
+    outcome = RecordingResult{output_path_, summary.width, summary.height,
+                              summary.duration_hns, reason};
+  } catch (...) {
+    outcome = CurrentError(ErrorCode::kFinalizationFailed);
+  }
+  session_.reset();
+
+  const auto* result = std::get_if<RecordingResult>(&outcome);
+  {
+    std::lock_guard lock(mutex_);
+    // A failure after the source closed has no Stop() call to report it to.
+    SetStateLocked(result ? RecordingState::kIdle : RecordingState::kError,
+                   !result && reason == EndReason::kSourceClosed
+                       ? &std::get<RecorderError>(outcome)
+                       : nullptr);
+  }
+  if (result && on_finished_) on_finished_(*result);
+  return outcome;
+}
+
+void RecorderController::OnSourceClosed(uint64_t generation) {
+  {
+    std::lock_guard lock(mutex_);
+    if (generation != generation_) return;
+    if (state_ == RecordingState::kStarting) {
+      close_pending_ = true;  // Start() finishes the recording once it is up.
+      return;
+    }
+    // A pending Stop() finalizes it anyway.
+    if (state_ != RecordingState::kRecording) return;
+    SetStateLocked(RecordingState::kStopping);
+  }
+  executor_.Post([this] { FinishSession(EndReason::kSourceClosed); });
 }
 
 void RecorderController::OnSessionError(uint64_t generation,

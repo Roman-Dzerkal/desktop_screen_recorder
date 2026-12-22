@@ -3,6 +3,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -24,6 +25,10 @@ class RecorderControllerTest : public ::testing::Test {
               std::lock_guard lock(mutex_);
               states_.push_back(state);
               if (async_error) async_errors_.push_back(*async_error);
+            },
+            [this](const RecordingResult& result) {
+              std::lock_guard lock(mutex_);
+              finished_.push_back(result);
             })) {}
 
   std::optional<RecorderError> Start(uint32_t fps = 30,
@@ -44,6 +49,11 @@ class RecorderControllerTest : public ::testing::Test {
     return done.get_future().get();
   }
 
+  std::vector<RecordingResult> finished() {
+    std::lock_guard lock(mutex_);
+    return finished_;
+  }
+
   std::vector<RecordingState> states() {
     std::lock_guard lock(mutex_);
     return states_;
@@ -53,6 +63,7 @@ class RecorderControllerTest : public ::testing::Test {
   std::mutex mutex_;
   std::vector<RecordingState> states_;
   std::vector<RecorderError> async_errors_;
+  std::vector<RecordingResult> finished_;
   std::unique_ptr<RecorderController> controller_;
 };
 
@@ -149,6 +160,58 @@ TEST_F(RecorderControllerTest, DestructorReleasesActiveSession) {
   ASSERT_FALSE(Start().has_value());
   controller_.reset();
   EXPECT_EQ(control_->stopped, 1);
+}
+
+TEST_F(RecorderControllerTest, ClosedSourceFinishesTheRecordingNormally) {
+  ASSERT_FALSE(Start().has_value());
+  control_->CloseSourceAsync();
+  ASSERT_TRUE(WaitUntil([&] { return controller_->state() == RecordingState::kIdle; }));
+
+  EXPECT_EQ(states(), (std::vector<RecordingState>{RecordingState::kStarting,
+                                                   RecordingState::kRecording,
+                                                   RecordingState::kStopping,
+                                                   RecordingState::kIdle}));
+  EXPECT_EQ(control_->stopped, 1) << "The file must be finalized";
+  EXPECT_TRUE(async_errors_.empty());
+  const auto results = finished();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_EQ(results[0].end_reason, EndReason::kSourceClosed);
+  EXPECT_EQ(results[0].duration_hns, 20'000'000);
+
+  const auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecorderError>(outcome));
+  EXPECT_EQ(std::get<RecorderError>(outcome).code, ErrorCode::kNotRecording);
+  EXPECT_FALSE(Start().has_value()) << "A new recording must be possible";
+}
+
+TEST_F(RecorderControllerTest, StopReportsAFinishedRecording) {
+  ASSERT_FALSE(Start().has_value());
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(Stop()));
+  const auto results = finished();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_EQ(results[0].end_reason, EndReason::kStopRequested);
+  EXPECT_EQ(results[0].path, L"C:\\v\\a.mp4");
+}
+
+TEST_F(RecorderControllerTest, FinalizationFailureAfterCloseIsReportedAsync) {
+  ASSERT_FALSE(Start().has_value());
+  control_->stop_error = RecorderError{ErrorCode::kFinalizationFailed, "disk full", E_FAIL};
+  control_->CloseSourceAsync();
+  ASSERT_TRUE(WaitUntil([&] { return controller_->state() == RecordingState::kError; }));
+  std::lock_guard lock(mutex_);
+  ASSERT_EQ(async_errors_.size(), 1u);
+  EXPECT_EQ(async_errors_[0].code, ErrorCode::kFinalizationFailed);
+  EXPECT_TRUE(finished_.empty());
+}
+
+TEST_F(RecorderControllerTest, CloseAfterStopIsIgnored) {
+  ASSERT_FALSE(Start().has_value());
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(Stop()));
+  control_->CloseSourceAsync();  // A late event from the old session.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(controller_->state(), RecordingState::kIdle);
+  EXPECT_EQ(control_->stopped, 1);
+  EXPECT_EQ(finished().size(), 1u);
 }
 
 }  // namespace test

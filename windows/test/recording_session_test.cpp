@@ -34,7 +34,7 @@ class RecordingSessionTest : public ::testing::Test {
     RecordingSession session(WgcCapture::ForPrimaryMonitor(device),
                              std::make_unique<MfVideoEncoder>(device), device);
     int errors = 0;
-    session.Start({path, fps}, [&](const RecorderError&) { ++errors; });
+    session.Start({path, fps}, [&](const RecorderError&) { ++errors; }, nullptr);
     std::this_thread::sleep_for(length);
     RecordingSummary summary = session.Stop();
     EXPECT_EQ(errors, 0);
@@ -81,7 +81,7 @@ TEST_F(RecordingSessionTest, InvalidPathFailsBeforeCapture) {
   RecordingSession session(WgcCapture::ForPrimaryMonitor(device),
                            std::make_unique<MfVideoEncoder>(device), device);
   try {
-    session.Start({dir.path() + L"\\video.mp4", 30}, nullptr);
+    session.Start({dir.path() + L"\\video.mp4", 30}, nullptr, nullptr);
     FAIL() << "Start() should have thrown";
   } catch (const RecorderErrorException& e) {
     EXPECT_EQ(e.error().code, ErrorCode::kInvalidOutputPath);

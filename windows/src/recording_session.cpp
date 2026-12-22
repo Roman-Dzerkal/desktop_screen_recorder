@@ -28,10 +28,11 @@ RecordingSession::RecordingSession(std::unique_ptr<ICaptureSource> capture,
 
 RecordingSession::~RecordingSession() { Halt(); }
 
-void RecordingSession::Start(const RecordingOptions& options,
-                             ErrorHandler on_error) {
+void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_error,
+                             ClosedHandler on_source_closed) {
   fps_ = options.fps;
   on_error_ = std::move(on_error);
+  on_source_closed_ = std::move(on_source_closed);
   slot_ = std::make_unique<LatestFrameSlot>(device_, capture_->width(),
                                             capture_->height());
   const VideoSize output = processor_->output_size();
@@ -39,8 +40,15 @@ void RecordingSession::Start(const RecordingOptions& options,
       {options.output_path, output.width, output.height, fps_,
        BitrateFor(options.quality, output.width, output.height, fps_)});
 
-  capture_->Start([this](const CapturedFrame& frame) { slot_->Put(frame); },
-                  [this](const RecorderError& error) { Fail(error); });
+  capture_->Start(
+      [this](const CapturedFrame& frame) {
+        try {
+          slot_->Put(frame);
+        } catch (const RecorderErrorException& e) {
+          Fail(e.error());  // Must not escape into the capture callback.
+        }
+      },
+      [this](const RecorderError& error) { Fail(error); }, [this] { OnSourceClosed(); });
 
   if (!slot_->WaitForFirstFrame(kFirstFrameTimeout)) {
     capture_->Stop();
@@ -79,6 +87,17 @@ void RecordingSession::Halt() {
   wake_.notify_all();
   if (worker_.joinable()) worker_.join();
   if (capture_) capture_->Stop();
+}
+
+void RecordingSession::OnSourceClosed() {
+  {
+    std::lock_guard lock(mutex_);
+    if (error_ || source_closed_) return;
+    source_closed_ = true;
+    stop_requested_ = true;  // Keep what was recorded; write no more frames.
+  }
+  wake_.notify_all();
+  if (on_source_closed_) on_source_closed_();
 }
 
 void RecordingSession::Fail(const RecorderError& error) {
@@ -128,9 +147,9 @@ void RecordingSession::Run() {
     std::optional<RecorderError> failure;
     try {
       // Never null here: Start() waits for the first frame.
-      if (ID3D11Texture2D* frame = slot_->Snapshot()) {
-        encoder_->WriteFrame(
-            processor_->Process(frame, {capture_->width(), capture_->height()}), TimestampHns(index),
+      const FrameSnapshot snapshot = slot_->Snapshot();
+      if (snapshot.texture) {
+        encoder_->WriteFrame(processor_->Process(snapshot.texture, snapshot.content), TimestampHns(index),
                              TimestampHns(index + 1) - TimestampHns(index));
       }
     } catch (const RecorderErrorException& e) {
