@@ -35,7 +35,8 @@ jobs:
       - run: cmake --build build/common
       - run: ./build/common/dsr_common_test
 
-  # Compiles the Linux plugin with the example app and runs all its native tests.
+  # Compiles the Linux plugin with the example app, then runs all its native
+  # tests and records from the app, both on a virtual X11 screen.
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -46,10 +47,16 @@ jobs:
           channel: stable
       - run: >-
           sudo apt-get update && sudo apt-get install -y
-          clang cmake ninja-build pkg-config libgtk-3-dev
+          clang cmake ninja-build pkg-config libgtk-3-dev xvfb
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
       - run: flutter build linux --debug
         working-directory: example
-      - run: ./example/build/linux/x64/debug/plugins/desktop_screen_recorder/desktop_screen_recorder_test
+      - run: >-
+          linux/test/run_tests.sh
+          example/build/linux/x64/debug/plugins/desktop_screen_recorder/desktop_screen_recorder_test
+      - run: ../linux/test/run_tests.sh flutter test integration_test -d linux
+        working-directory: example
 
   # Compiles the whole Windows plugin with its tests, and runs the tests that
   # need neither a screen, a GPU nor an audio device. The others still have to
