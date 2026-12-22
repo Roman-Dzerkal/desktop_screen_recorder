@@ -312,6 +312,38 @@ void main() {
     );
   });
 
+  testWidgets('pauses and resumes, leaving the paused time out',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final path = '${directory.path}\\paused.mp4';
+    await expectLater(
+      recorder.pauseRecording(),
+      throwsA(
+          isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.notRecording)),
+    );
+    await recorder.startRecording(RecordingOptions(
+      outputPath: path,
+      audio: const AudioOptions(systemAudio: true),
+    ));
+    await expectLater(
+      recorder.resumeRecording(),
+      throwsA(isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.notPaused)),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    await recorder.pauseRecording();
+    expect(await recorder.getState(), RecordingState.paused);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await recorder.resumeRecording();
+    expect(await recorder.getState(), RecordingState.recording);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    await recorder.pauseRecording();
+    // A paused recording can be stopped.
+    final result = await recorder.stopRecording();
+    expect(result.duration.inMilliseconds, closeTo(1400, 300));
+    expect(File(path).lengthSync(), greaterThan(0));
+    expect(await recorder.getState(), RecordingState.idle);
+  });
+
   testWidgets('reports typed errors', timeout: const Timeout(Duration(seconds: 30)),
       (tester) async {
     final recorder = DesktopScreenRecorder();

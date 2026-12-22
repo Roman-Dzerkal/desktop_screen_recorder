@@ -46,6 +46,7 @@ const char* RecordingStateName(RecordingState state) {
     case RecordingState::kIdle: return "idle";
     case RecordingState::kStarting: return "starting";
     case RecordingState::kRecording: return "recording";
+    case RecordingState::kPaused: return "paused";
     case RecordingState::kStopping: return "stopping";
     case RecordingState::kError: return "error";
   }
@@ -152,7 +153,7 @@ std::optional<RecorderError> RecorderController::RunWhenIdle(std::function<void(
 void RecorderController::Stop(StopCallback done) {
   {
     std::lock_guard lock(mutex_);
-    if (state_ != RecordingState::kRecording) {
+    if (state_ != RecordingState::kRecording && state_ != RecordingState::kPaused) {
       done(RecorderError{ErrorCode::kNotRecording,
                          "There is no active recording.", std::nullopt});
       return;
@@ -163,6 +164,32 @@ void RecorderController::Stop(StopCallback done) {
   executor_.Post([this, done = std::move(done)] {
     done(FinishSession(EndReason::kStopRequested));
   });
+}
+
+std::optional<RecorderError> RecorderController::Pause() {
+  std::lock_guard lock(mutex_);
+  if (state_ != RecordingState::kRecording) {
+    return RecorderError{ErrorCode::kNotRecording, "There is no running recording to pause.",
+                         std::nullopt};
+  }
+  SetStateLocked(RecordingState::kPaused);
+  // Under the lock: a Stop() or Resume() that follows is queued behind it.
+  executor_.Post([this] {
+    if (session_) session_->Pause();
+  });
+  return std::nullopt;
+}
+
+std::optional<RecorderError> RecorderController::Resume() {
+  std::lock_guard lock(mutex_);
+  if (state_ != RecordingState::kPaused) {
+    return RecorderError{ErrorCode::kNotPaused, "The recording is not paused.", std::nullopt};
+  }
+  SetStateLocked(RecordingState::kRecording);
+  executor_.Post([this] {
+    if (session_) session_->Resume();
+  });
+  return std::nullopt;
 }
 
 std::variant<RecordingResult, RecorderError> RecorderController::FinishSession(
@@ -199,7 +226,7 @@ void RecorderController::OnSourceClosed(uint64_t generation) {
       return;
     }
     // A pending Stop() finalizes it anyway.
-    if (state_ != RecordingState::kRecording) return;
+    if (state_ != RecordingState::kRecording && state_ != RecordingState::kPaused) return;
     SetStateLocked(RecordingState::kStopping);
   }
   executor_.Post([this] { FinishSession(EndReason::kSourceClosed); });
@@ -210,8 +237,8 @@ void RecorderController::OnSessionError(uint64_t generation,
   {
     std::lock_guard lock(mutex_);
     if (generation != generation_ ||
-        (state_ != RecordingState::kStarting &&
-         state_ != RecordingState::kRecording)) {
+        (state_ != RecordingState::kStarting && state_ != RecordingState::kRecording &&
+         state_ != RecordingState::kPaused)) {
       return;  // A pending Stop() reports it, or the session is gone.
     }
     SetStateLocked(RecordingState::kError, &error);

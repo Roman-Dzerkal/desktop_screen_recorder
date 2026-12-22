@@ -26,6 +26,8 @@ struct FakeSessionControl {
   RecordingSummary summary{1920, 1080, 20'000'000};
   std::atomic<int> created{0};
   std::atomic<int> stopped{0};
+  std::atomic<int> paused{0};
+  std::atomic<int> resumed{0};
   RecordingOptions last_options;  // Passed to the factory last time.
 
   // Simulates the recorded window being closed, from a background thread.
@@ -63,6 +65,9 @@ class FakeRecordingSession final : public IRecordingSession {
     control_->on_error = std::move(on_error);
     control_->on_source_closed = std::move(on_source_closed);
   }
+
+  void Pause() override { ++control_->paused; }
+  void Resume() override { ++control_->resumed; }
 
   RecordingSummary Stop() override {
     ++control_->stopped;

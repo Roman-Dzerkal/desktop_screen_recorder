@@ -178,58 +178,92 @@ TEST_F(AudioRecordingTest, AudioStartFailureFailsTheRecording) {
 
 // A white flash of a window and a beep start at the same moment; in the
 // file they must be close together.
-TEST_F(AudioRecordingTest, SystemAudioIsInSyncWithVideo) {
-  TestWindow window(L"dsr audio sync", 400, 300, RGB(0, 0, 0));
-  TempFile file(L"audio_sync.mp4");
-  WgcSessionFactory factory(std::make_shared<const Win32MonitorProvider>());
-  RecordingOptions options{file.path(), 60, WindowTarget{window.handle()}};
-  options.audio = AudioCaptureOptions{true};
-  std::unique_ptr<IRecordingSession> session;
-  try {
-    session = factory.Create(options);
-    session->Start(options, nullptr, nullptr);
-  } catch (const RecorderErrorException& e) {
-    if (e.error().code == ErrorCode::kAudioUnavailable) GTEST_SKIP() << e.error().message;
-    throw;
-  }
-  std::this_thread::sleep_for(1s);
-  std::thread beep([] { PlayTone(300, 0.5f); });
-  window.SetColor(RGB(255, 255, 255));
-  beep.join();
-  std::this_thread::sleep_for(500ms);
-  session->Stop();
+namespace {
 
-  int64_t flash_hns = -1;
-  for (const VideoFrameSample& frame : ReadCenterRed(file.path())) {
-    if (frame.center_red > 128) {
-      flash_hns = frame.time_hns;
-      break;
-    }
+// Time of the first video frame whose center is bright, or -1.
+int64_t FindFlashHns(const std::wstring& path) {
+  for (const VideoFrameSample& frame : ReadCenterRed(path)) {
+    if (frame.center_red > 128) return frame.time_hns;
   }
-  AudioTrack track;
-  ASSERT_TRUE(ReadAudioTrack(file.path(), &track));
-  // Other apps may be playing sound: look for the 1 kHz tone itself. Its
-  // onset is the first 5 ms window with at least half its peak level.
+  return -1;
+}
+
+// Onset of the 1 kHz beep, or -1. Other apps may be playing sound: look for
+// the tone itself. Its onset is the first 5 ms window with at least half its
+// peak level.
+int64_t FindBeepHns(const AudioTrack& track) {
   constexpr size_t kWindow = 240;
   const std::vector<float> levels = ToneLevels(track, 1000.0f, kWindow);
   const float peak = levels.empty() ? 0.0f : *std::max_element(levels.begin(), levels.end());
-  int64_t beep_hns = -1;
   for (size_t w = 0; w < levels.size() && peak > 0.02f; ++w) {
     if (levels[w] >= peak / 2) {
-      beep_hns = track.first_sample_hns +
-                 static_cast<int64_t>(w * kWindow) * 10'000'000 / track.sample_rate;
-      break;
+      return track.first_sample_hns +
+             static_cast<int64_t>(w * kWindow) * 10'000'000 / track.sample_rate;
     }
   }
-  ASSERT_GE(flash_hns, 0) << "The flash is not in the video.";
-  ASSERT_GE(beep_hns, 0) << "The beep is not in the audio. Is the output device muted?";
-  const double offset_ms = (beep_hns - flash_hns) / 10'000.0;
-  std::printf("  flash at %.3f s, beep at %.3f s: audio %+.0f ms relative to video\n",
-              flash_hns / 1e7, beep_hns / 1e7, offset_ms);
-  // Includes the output latency of the beep and one or two frames of
-  // composition latency of the flash.
-  EXPECT_LT(std::abs(offset_ms), 150.0);
+  return -1;
 }
+
+}  // namespace
+
+// Records a window with system audio. With |pause|, the recording is paused
+// for a while and a beep is played then, which must not be in the file.
+// Then the window flashes white while a beep plays; both must be at the
+// same time in the file.
+class AudioSyncTest : public AudioRecordingTest {
+ protected:
+  void Run(bool pause) {
+    TestWindow window(L"dsr audio sync", 400, 300, RGB(0, 0, 0));
+    TempFile file(L"audio_sync.mp4");
+    WgcSessionFactory factory(std::make_shared<const Win32MonitorProvider>());
+    RecordingOptions options{file.path(), 60, WindowTarget{window.handle()}};
+    options.audio = AudioCaptureOptions{true};
+    std::unique_ptr<IRecordingSession> session;
+    try {
+      session = factory.Create(options);
+      session->Start(options, nullptr, nullptr);
+    } catch (const RecorderErrorException& e) {
+      if (e.error().code == ErrorCode::kAudioUnavailable) GTEST_SKIP() << e.error().message;
+      throw;
+    }
+    std::this_thread::sleep_for(1s);
+    if (pause) {
+      session->Pause();
+      PlayTone(300, 0.5f);  // Left out of the file.
+      std::this_thread::sleep_for(700ms);
+      session->Resume();
+      std::this_thread::sleep_for(700ms);
+    }
+    std::thread beep([] { PlayTone(300, 0.5f); });
+    window.SetColor(RGB(255, 255, 255));
+    beep.join();
+    std::this_thread::sleep_for(500ms);
+    const RecordingSummary summary = session->Stop();
+
+    const int64_t flash_hns = FindFlashHns(file.path());
+    AudioTrack track;
+    ASSERT_TRUE(ReadAudioTrack(file.path(), &track));
+    const int64_t beep_hns = FindBeepHns(track);
+    ASSERT_GE(flash_hns, 0) << "The flash is not in the video.";
+    ASSERT_GE(beep_hns, 0) << "The beep is not in the audio. Is the output device muted?";
+    const double offset_ms = (beep_hns - flash_hns) / 10'000.0;
+    std::printf("  flash at %.3f s, beep at %.3f s: audio %+.0f ms relative to video\n",
+                flash_hns / 1e7, beep_hns / 1e7, offset_ms);
+    // Includes the output latency of the beep and one or two frames of
+    // composition latency of the flash. A beep from the pause would be
+    // found about 700 ms early.
+    EXPECT_LT(std::abs(offset_ms), 150.0);
+    EXPECT_NEAR(track.duration_hns / 1e7, summary.duration_hns / 1e7, 0.1);
+    if (pause) {
+      // 1 s + 0.7 s + the beep (~0.4 s) + 0.5 s, without the ~1.1 s pause.
+      EXPECT_NEAR(summary.duration_hns / 1e7, 2.6, 0.3);
+    }
+  }
+};
+
+TEST_F(AudioSyncTest, SystemAudioIsInSyncWithVideo) { Run(/*pause=*/false); }
+
+TEST_F(AudioSyncTest, StaysInSyncAfterAPause) { Run(/*pause=*/true); }
 
 }  // namespace test
 }  // namespace desktop_screen_recorder

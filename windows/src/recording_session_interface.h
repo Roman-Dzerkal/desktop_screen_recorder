@@ -72,6 +72,12 @@ class IRecordingSession {
   virtual void Start(const RecordingOptions& options, ErrorHandler on_error,
                      ClosedHandler on_source_closed) = 0;
 
+  // Pauses: no video or audio is written until Resume(), and the paused
+  // time is left out of the file. Called only while recording (not paused).
+  virtual void Pause() = 0;
+  // Resumes a paused recording. Called only while paused.
+  virtual void Resume() = 0;
+
   // Stops recording and returns only after the file is complete.
   // Throws RecorderErrorException, including an error that ended the
   // recording early. No handler is invoked after it returns.

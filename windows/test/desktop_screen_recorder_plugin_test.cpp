@@ -167,6 +167,20 @@ TEST_F(PluginTest, StartGetStateStop) {
   EXPECT_EQ(std::get<std::string>(Call("getState").value), "idle");
 }
 
+TEST_F(PluginTest, PauseAndResumeRecording) {
+  EXPECT_EQ(Call("pauseRecording").error_code, "notRecording");
+  EXPECT_EQ(Call("resumeRecording").error_code, "notPaused");
+  ASSERT_TRUE(Call("startRecording", StartArgs("a.mp4", 30)).success);
+  EXPECT_TRUE(Call("pauseRecording").success);
+  EXPECT_EQ(std::get<std::string>(Call("getState").value), "paused");
+  EXPECT_EQ(Call("pauseRecording").error_code, "notRecording");
+  EXPECT_TRUE(Call("resumeRecording").success);
+  EXPECT_EQ(std::get<std::string>(Call("getState").value), "recording");
+  ASSERT_TRUE(Call("pauseRecording").success);
+  EXPECT_TRUE(Call("stopRecording").success) << "A paused recording can be stopped";
+  EXPECT_EQ(std::get<std::string>(Call("getState").value), "idle");
+}
+
 TEST_F(PluginTest, ErrorsUseDartErrorCodes) {
   EXPECT_EQ(Call("startRecording").error_code, "invalidOutputPath");
   EXPECT_EQ(Call("startRecording", StartArgs("a.mp4", 25)).error_code, "invalidFps");

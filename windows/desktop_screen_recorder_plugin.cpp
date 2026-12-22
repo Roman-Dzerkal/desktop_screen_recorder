@@ -301,6 +301,10 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
     HandleStartRecording(method_call.arguments(), std::move(shared_result));
   } else if (method == "stopRecording") {
     HandleStopRecording(std::move(shared_result));
+  } else if (method == "pauseRecording") {
+    ReplyDone(controller_->Pause(), std::move(shared_result));
+  } else if (method == "resumeRecording") {
+    ReplyDone(controller_->Resume(), std::move(shared_result));
   } else if (method == "takeScreenshot") {
     HandleTakeScreenshot(method_call.arguments(), std::move(shared_result));
   } else if (method == "getState") {
@@ -411,6 +415,15 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
           }
         });
       });
+}
+
+void DesktopScreenRecorderPlugin::ReplyDone(const std::optional<RecorderError>& error,
+                                            Result result) {
+  if (error) {
+    result->Error(ErrorCodeName(error->code), error->message);
+  } else {
+    result->Success();
+  }
 }
 
 void DesktopScreenRecorderPlugin::HandleStopRecording(Result result) {
