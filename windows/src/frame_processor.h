@@ -17,14 +17,23 @@ struct FrameRect {
   uint32_t height;
 };
 
-// Turns a captured BGRA frame into a BGRA frame of the video size: crops,
-// scales and letterboxes on the GPU as needed. Used from a single thread.
+// Pixel format of the frames a processor returns.
+// kNv12: 8-bit 4:2:0 YCbCr, BT.709 studio range (Y 16..235), what H.264
+// encoders take. Its width and height are even.
+enum class PixelFormat { kBgra, kNv12 };
+
+// Turns a captured BGRA frame into a frame of the video size and format:
+// crops, scales, letterboxes and converts on the GPU as needed. Used from a
+// single thread.
 class IFrameProcessor {
  public:
   virtual ~IFrameProcessor() = default;
 
   // Size of the frames Process() returns.
   virtual VideoSize output_size() const = 0;
+
+  // Format of the frames Process() returns.
+  virtual PixelFormat output_format() const = 0;
 
   // |content| is the valid top-left area of |frame|; it can be smaller than
   // the texture, e.g. after a captured window shrank. Returns a texture that
@@ -39,6 +48,7 @@ class PassthroughProcessor final : public IFrameProcessor {
   explicit PassthroughProcessor(VideoSize size) : size_(size) {}
 
   VideoSize output_size() const override { return size_; }
+  PixelFormat output_format() const override { return PixelFormat::kBgra; }
   ID3D11Texture2D* Process(ID3D11Texture2D* frame, VideoSize) override { return frame; }
 
  private:
