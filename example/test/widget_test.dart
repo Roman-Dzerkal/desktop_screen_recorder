@@ -91,6 +91,9 @@ class FakeRecorderPlatform
       width: _result.width,
       height: _result.height,
       audioPath: started?.audio?.separateAudioPath,
+      encoder: started?.hardwareEncoder == true
+          ? const VideoEncoderInfo(isHardware: true, name: 'GPU H.264 Encoder')
+          : const VideoEncoderInfo(isHardware: false),
     );
     _finished.add(result);
     return result;
@@ -152,6 +155,15 @@ void main() {
     await _tapKey(tester, 'stop');
     expect(find.text('State: idle'), findsOneWidget);
     expect(find.text(r'Saved: C:\Videos\recording.mp4'), findsOneWidget);
+    expect(find.text('Encoder: software'), findsOneWidget);
+  });
+
+  testWidgets('shows the hardware encoder when it was used', (tester) async {
+    await _pumpApp(tester);
+    await _tapKey(tester, 'hardwareEncoder');
+    await _tapKey(tester, 'start');
+    await _tapKey(tester, 'stop');
+    expect(find.text('Encoder: hardware (GPU H.264 Encoder)'), findsOneWidget);
   });
 
   testWidgets('records a picked window and shows when it was closed', (tester) async {
