@@ -3,11 +3,12 @@
 #include <flutter_linux/flutter_linux.h>
 
 #include <memory>
+#include <utility>
 
+#include "src/backend.h"
 #include "src/channel_handler.h"
 #include "src/fl_event_sink.h"
 #include "src/main_context_dispatcher.h"
-#include "src/unsupported_backend.h"
 
 // Connects the ChannelHandler to Flutter. The logic is in src/.
 
@@ -53,13 +54,12 @@ void desktop_screen_recorder_plugin_register_with_registrar(FlPluginRegistrar* r
   FlBinaryMessenger* messenger = fl_plugin_registrar_get_messenger(registrar);
   auto* plugin = DESKTOP_SCREEN_RECORDER_PLUGIN(
       g_object_new(desktop_screen_recorder_plugin_get_type(), nullptr));
+  Backend backend = CreateBackend(DisplayServerFor(g_getenv("WAYLAND_DISPLAY")));
   plugin->handler = new ChannelHandler(
       std::make_unique<MainContextDispatcher>(),
       std::make_unique<FlEventSink>(messenger, "desktop_screen_recorder/states"),
-      std::make_shared<const UnsupportedMonitorProvider>(),
-      std::make_shared<const UnsupportedWindowProvider>(),
-      std::make_shared<const UnsupportedAudioDeviceProvider>(),
-      std::make_shared<UnsupportedScreenshotTaker>(), CreateUnsupportedSession);
+      std::move(backend.monitors), std::move(backend.windows), std::move(backend.audio_devices),
+      std::move(backend.screenshots), std::move(backend.session_factory));
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   g_autoptr(FlMethodChannel) channel =

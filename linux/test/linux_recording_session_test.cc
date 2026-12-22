@@ -1,0 +1,172 @@
+#include "src/linux_recording_session.h"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <thread>
+
+#include "src/media_time.h"
+#include "test/fake_capture.h"
+
+namespace desktop_screen_recorder {
+namespace test {
+
+namespace {
+
+using namespace std::chrono_literals;
+
+class LinuxRecordingSessionTest : public ::testing::Test {
+ protected:
+  std::unique_ptr<LinuxRecordingSession> Create() {
+    return std::make_unique<LinuxRecordingSession>(std::make_unique<FakeCapture>(&capture_),
+                                                   std::make_unique<FakeProcessor>(),
+                                                   std::make_unique<FakeEncoder>(&encoder_));
+  }
+
+  static RecordingOptions Options(uint32_t fps) {
+    RecordingOptions options;
+    options.output_path = "video.mp4";
+    options.fps = fps;
+    return options;
+  }
+
+  FakeCaptureControl capture_;
+  FakeEncoderControl encoder_;
+};
+
+double Seconds(int64_t hns) { return static_cast<double>(hns) / kHnsPerSecond; }
+
+}  // namespace
+
+TEST_F(LinuxRecordingSessionTest, RepeatsTheLastFrameAtAConstantRate) {
+  auto session = Create();
+  session->Start(Options(50), nullptr, nullptr);
+  std::this_thread::sleep_for(500ms);
+  const RecordingSummary summary = session->Stop();
+
+  EXPECT_EQ(summary.width, 64u);
+  EXPECT_EQ(summary.height, 48u);
+  EXPECT_EQ(summary.encoder.name, "fake");
+  EXPECT_NEAR(Seconds(summary.duration_hns), 0.5, 0.15);
+  EXPECT_EQ(encoder_.config->output_path, "video.mp4");
+  EXPECT_EQ(encoder_.config->fps, 50u);
+  EXPECT_EQ(encoder_.config->bitrate, BitrateFor(VideoQuality::kMedium, 64, 48, 50));
+  EXPECT_EQ(encoder_.finalized, 1);
+  EXPECT_TRUE(capture_.stopped);
+  EXPECT_GE(encoder_.frames.size(), 15u);
+  EXPECT_EQ(encoder_.frames.front().timestamp, 0);
+  EXPECT_EQ(encoder_.frames.back().timestamp + encoder_.frames.back().duration,
+            summary.duration_hns);
+  for (const auto& frame : encoder_.frames) {
+    EXPECT_EQ(frame.timestamp % (kHnsPerSecond / 50), 0);
+    EXPECT_EQ(frame.duration, kHnsPerSecond / 50);
+  }
+}
+
+TEST_F(LinuxRecordingSessionTest, AnImmediateStopStillWritesAFrame) {
+  auto session = Create();
+  session->Start(Options(30), nullptr, nullptr);
+  EXPECT_GT(session->Stop().duration_hns, 0);
+  EXPECT_GE(encoder_.frames.size(), 1u);
+}
+
+TEST_F(LinuxRecordingSessionTest, SkipsFramesWhenTheEncoderIsSlow) {
+  encoder_.write_time = 50ms;
+  auto session = Create();
+  session->Start(Options(60), nullptr, nullptr);
+  std::this_thread::sleep_for(600ms);
+  const RecordingSummary summary = session->Stop();
+  EXPECT_LE(encoder_.frames.size(), 14u);
+  EXPECT_NEAR(Seconds(summary.duration_hns), 0.6, 0.15);  // Still in real time.
+}
+
+TEST_F(LinuxRecordingSessionTest, LeavesThePausedTimeOut) {
+  auto session = Create();
+  session->Start(Options(50), nullptr, nullptr);
+  std::this_thread::sleep_for(300ms);
+  session->Pause();
+  std::this_thread::sleep_for(50ms);
+  const size_t before = encoder_.Count();
+  std::this_thread::sleep_for(500ms);
+  EXPECT_EQ(encoder_.Count(), before);
+  session->Resume();
+  std::this_thread::sleep_for(300ms);
+  EXPECT_NEAR(Seconds(session->Stop().duration_hns), 0.6, 0.15);
+  // The first frame after the pause follows on without a gap.
+  ASSERT_GT(encoder_.frames.size(), before);
+  EXPECT_LE(encoder_.frames[before].timestamp - encoder_.frames[before - 1].timestamp,
+            3 * kHnsPerSecond / 50);
+}
+
+TEST_F(LinuxRecordingSessionTest, CanBeStoppedWhilePaused) {
+  auto session = Create();
+  session->Start(Options(50), nullptr, nullptr);
+  session->Pause();
+  EXPECT_GT(session->Stop().duration_hns, 0);
+  EXPECT_EQ(encoder_.finalized, 1);
+}
+
+TEST_F(LinuxRecordingSessionTest, ReportsACaptureErrorOnce) {
+  auto session = Create();
+  std::atomic<int> errors = 0;
+  session->Start(Options(50), [&](const RecorderError&) { ++errors; }, nullptr);
+  capture_.on_error({ErrorCode::kCaptureUnavailable, "gone", std::nullopt});
+  capture_.on_error({ErrorCode::kRecordingFailed, "later", std::nullopt});
+  EXPECT_EQ(errors, 1);
+  try {
+    session->Stop();
+    FAIL() << "Stop() should have thrown";
+  } catch (const RecorderErrorException& e) {
+    EXPECT_EQ(e.error().code, ErrorCode::kCaptureUnavailable);
+  }
+  EXPECT_EQ(encoder_.finalized, 1);  // What was recorded is kept.
+}
+
+TEST_F(LinuxRecordingSessionTest, ReportsAnEncoderError) {
+  encoder_.write_error = RecorderError{ErrorCode::kRecordingFailed, "disk full", 28};
+  auto session = Create();
+  std::atomic<int> errors = 0;
+  session->Start(Options(50), [&](const RecorderError&) { ++errors; }, nullptr);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(errors, 1);
+  EXPECT_THROW(session->Stop(), RecorderErrorException);
+}
+
+TEST_F(LinuxRecordingSessionTest, AClosedSourceEndsTheVideoNormally) {
+  auto session = Create();
+  std::atomic<int> closed = 0;
+  std::atomic<int> errors = 0;
+  session->Start(Options(50), [&](const RecorderError&) { ++errors; }, [&] { ++closed; });
+  std::this_thread::sleep_for(100ms);
+  capture_.on_closed();
+  EXPECT_EQ(closed, 1);
+  std::this_thread::sleep_for(50ms);
+  const size_t frames = encoder_.Count();
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(encoder_.Count(), frames);
+  EXPECT_GT(session->Stop().duration_hns, 0);
+  EXPECT_EQ(errors, 0);
+}
+
+TEST_F(LinuxRecordingSessionTest, DoesNotCaptureIfTheEncoderCannotBeOpened) {
+  encoder_.open_error = RecorderError{ErrorCode::kEncoderUnavailable, "", std::nullopt};
+  EXPECT_THROW(Create()->Start(Options(50), nullptr, nullptr), RecorderErrorException);
+  EXPECT_EQ(capture_.on_frame, nullptr);
+}
+
+TEST_F(LinuxRecordingSessionTest, FailsWithoutAFirstFrame) {
+  capture_.deliver_first_frame = false;
+  auto session = Create();
+  try {
+    session->Start(Options(50), nullptr, nullptr);
+    FAIL() << "Start() should have thrown";
+  } catch (const RecorderErrorException& e) {
+    EXPECT_EQ(e.error().code, ErrorCode::kCaptureUnavailable);
+  }
+  EXPECT_TRUE(capture_.stopped);
+}
+
+}  // namespace test
+}  // namespace desktop_screen_recorder

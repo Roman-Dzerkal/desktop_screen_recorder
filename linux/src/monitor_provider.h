@@ -30,6 +30,10 @@ class IMonitorProvider {
   virtual std::vector<MonitorInfo> List() const = 0;
 };
 
+// The monitor with the given id, or the primary monitor for an empty id.
+// Throws RecorderErrorException(kMonitorNotFound).
+MonitorInfo ResolveMonitor(const IMonitorProvider& provider, const std::string& id);
+
 }  // namespace desktop_screen_recorder
 
 #endif  // DESKTOP_SCREEN_RECORDER_MONITOR_PROVIDER_H_
