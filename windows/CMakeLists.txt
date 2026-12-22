@@ -22,16 +22,21 @@ list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.h"
   "src/bitrate_policy.cpp"
   "src/bitrate_policy.h"
+  "src/bgra_image.h"
   "src/capture_access.cpp"
   "src/capture_access.h"
   "src/capture_planner.cpp"
   "src/capture_planner.h"
   "src/capture_source.h"
   "src/capture_target.h"
+  "src/clipboard.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
   "src/error_from_exception.h"
+  "src/frame_grabber.h"
   "src/frame_processor.h"
+  "src/image_encoder.cpp"
+  "src/image_encoder.h"
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"
   "src/mf_video_encoder.cpp"
@@ -46,6 +51,7 @@ list(APPEND PLUGIN_SOURCES
   "src/recording_session_interface.h"
   "src/resolution_policy.cpp"
   "src/resolution_policy.h"
+  "src/screenshot.h"
   "src/serial_executor.cpp"
   "src/serial_executor.h"
   "src/session_factory.cpp"
@@ -57,6 +63,12 @@ list(APPEND PLUGIN_SOURCES
   "src/video_processor_scaler.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
+  "src/webp_image_encoder.cpp"
+  "src/webp_image_encoder.h"
+  "src/wic_image_encoder.cpp"
+  "src/wic_image_encoder.h"
+  "src/win32_clipboard.cpp"
+  "src/win32_clipboard.h"
   "src/win32_monitor_provider.cpp"
   "src/win32_monitor_provider.h"
   "src/win32_window_provider.cpp"
@@ -68,7 +80,7 @@ list(APPEND PLUGIN_SOURCES
 
 # System libraries used by the native recorder (Direct3D 11, WinRT,
 # Media Foundation).
-set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid dwmapi)
+set(PLUGIN_SYSTEM_LIBRARIES d3d11 dxgi windowsapp mfplat mfreadwrite mfuuid dwmapi windowscodecs)
 
 # libwebp encodes WebP screenshots (Windows has no WebP encoder). Its sources
 # are compiled into a static library here instead of add_subdirectory(), so
@@ -168,10 +180,14 @@ FetchContent_MakeAvailable(googletest)
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
   test/bitrate_policy_test.cpp
+  test/clipboard_test.cpp
   test/desktop_screen_recorder_plugin_test.cpp
   test/fake_monitor_provider.h
+  test/fake_screenshot.h
   test/fake_recording_session.h
   test/fake_window_provider.h
+  test/image_encoder_test.cpp
+  test/image_test_utils.h
   test/mf_video_encoder_test.cpp
   test/monitor_provider_test.cpp
   test/recorder_controller_test.cpp
