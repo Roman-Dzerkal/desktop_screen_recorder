@@ -156,6 +156,15 @@ TEST_F(WgcSessionFactoryTest, RegionOnUnknownMonitorIsMonitorNotFound) {
   }
 }
 
+TEST_F(WgcSessionFactoryTest, SystemPickerIsUnsupported) {
+  try {
+    factory_.Create({L"unused.mp4", 30, SystemPickerTarget{}});
+    FAIL() << "Create() should have thrown";
+  } catch (const RecorderErrorException& e) {
+    EXPECT_EQ(e.error().code, ErrorCode::kUnsupportedPlatform);
+  }
+}
+
 TEST_F(WgcSessionFactoryTest, UnknownMonitorIsMonitorNotFound) {
   try {
     factory_.Create({L"unused.mp4", 30, MonitorTarget{L"\\\\.\\DISPLAY_MISSING"}});

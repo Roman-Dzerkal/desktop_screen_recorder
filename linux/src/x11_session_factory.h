@@ -24,6 +24,8 @@ class X11SessionFactory {
                                                       const WindowTarget& target) const;
   std::unique_ptr<ICaptureSource> CreateCapture(const RecordingOptions& options,
                                                       const RegionTarget& target) const;
+  std::unique_ptr<ICaptureSource> CreateCapture(const RecordingOptions& options,
+                                                      const SystemPickerTarget& target) const;
 
   std::shared_ptr<const IMonitorProvider> monitors_;
 };

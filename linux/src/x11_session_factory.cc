@@ -53,4 +53,10 @@ std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const Recording
   ThrowNotImplemented("Recording a region");
 }
 
+std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,
+                                                                 const SystemPickerTarget&) const {
+  throw RecorderErrorException(ErrorCode::kUnsupportedPlatform,
+                               "The system picker is available only in a Wayland session.");
+}
+
 }  // namespace desktop_screen_recorder

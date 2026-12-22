@@ -144,6 +144,11 @@ std::variant<CaptureTarget, RecorderError> ParseSource(const EncodableValue* val
   }
   if (*type == "window") return ParseWindow(*source);
   if (*type == "region") return ParseRegion(*source);
+  if (*type == "systemPicker") {
+    const EncodableValue* reuse = Find(*source, "reuseSelection");
+    const bool* reuse_value = reuse ? std::get_if<bool>(reuse) : nullptr;
+    return SystemPickerTarget{reuse_value && *reuse_value};
+  }
   return RecorderError{ErrorCode::kCaptureUnavailable,
                        "Unknown capture source type \"" + *type + "\".", std::nullopt};
 }
@@ -298,7 +303,9 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
   const std::string& method = method_call.method_name();
   Result shared_result = std::move(result);
 
-  if (method == "getMonitors") {
+  if (method == "getCapabilities") {
+    HandleGetCapabilities(std::move(shared_result));
+  } else if (method == "getMonitors") {
     HandleGetMonitors(std::move(shared_result));
   } else if (method == "getWindows") {
     HandleGetWindows(std::move(shared_result));
@@ -319,6 +326,18 @@ void DesktopScreenRecorderPlugin::HandleMethodCall(
   } else {
     shared_result->NotImplemented();
   }
+}
+
+void DesktopScreenRecorderPlugin::HandleGetCapabilities(Result result) {
+  result->Success(EncodableValue(EncodableMap{
+      {EncodableValue("monitors"), EncodableValue(true)},
+      {EncodableValue("windows"), EncodableValue(true)},
+      {EncodableValue("regions"), EncodableValue(true)},
+      {EncodableValue("systemPicker"), EncodableValue(false)},
+      {EncodableValue("audio"), EncodableValue(true)},
+      {EncodableValue("screenshots"), EncodableValue(true)},
+      {EncodableValue("hardwareEncoder"), EncodableValue(true)},
+  }));
 }
 
 void DesktopScreenRecorderPlugin::HandleGetMonitors(Result result) {

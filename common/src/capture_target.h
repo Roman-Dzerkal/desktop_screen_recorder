@@ -24,8 +24,14 @@ struct RegionTarget {
   FrameRect rect;           // Relative to the monitor, physical pixels.
 };
 
+// What the user chooses in the dialog of the system. Mirrors
+// SystemPickerSource in Dart.
+struct SystemPickerTarget {
+  bool reuse_selection = false;  // Do not ask again if possible.
+};
+
 // What a recording captures.
-using CaptureTarget = std::variant<MonitorTarget, WindowTarget, RegionTarget>;
+using CaptureTarget = std::variant<MonitorTarget, WindowTarget, RegionTarget, SystemPickerTarget>;
 
 }  // namespace desktop_screen_recorder
 

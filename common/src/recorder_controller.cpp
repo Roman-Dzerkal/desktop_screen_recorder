@@ -113,7 +113,9 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
     {
       std::lock_guard lock(mutex_);
       if (error) {
-        SetStateLocked(RecordingState::kError);
+        // A user who closes the dialog of the system causes no failure.
+        SetStateLocked(error->code == ErrorCode::kSelectionCancelled ? RecordingState::kIdle
+                                                                     : RecordingState::kError);
       } else if (state_ == RecordingState::kStarting) {
         SetStateLocked(RecordingState::kRecording);
         if (close_pending_) {

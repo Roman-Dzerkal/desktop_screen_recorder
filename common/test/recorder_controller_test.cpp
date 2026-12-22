@@ -193,6 +193,17 @@ TEST_F(RecorderControllerTest, DestructorReleasesActiveSession) {
   EXPECT_EQ(control_->stopped, 1);
 }
 
+TEST_F(RecorderControllerTest, CancelledSelectionReturnsToIdle) {
+  control_->create_error =
+      RecorderError{ErrorCode::kSelectionCancelled, "cancelled", std::nullopt};
+  const auto error = Start();
+  ASSERT_TRUE(error.has_value());
+  EXPECT_EQ(error->code, ErrorCode::kSelectionCancelled);
+  EXPECT_EQ(states(), (std::vector<RecordingState>{RecordingState::kStarting,
+                                                   RecordingState::kIdle}));
+  EXPECT_TRUE(async_errors_.empty());
+}
+
 TEST_F(RecorderControllerTest, ClosedSourceFinishesTheRecordingNormally) {
   ASSERT_FALSE(Start().has_value());
   control_->CloseSourceAsync();

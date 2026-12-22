@@ -29,6 +29,7 @@ enum class ErrorCode {
   kAudioUnavailable,
   kNotPaused,
   kInvalidImageFormat,
+  kSelectionCancelled,
 };
 
 // Name sent to Dart as PlatformException.code. Must match the Dart enum.
@@ -51,6 +52,7 @@ inline const char* ErrorCodeName(ErrorCode code) {
     case ErrorCode::kAudioUnavailable: return "audioUnavailable";
     case ErrorCode::kNotPaused: return "notPaused";
     case ErrorCode::kInvalidImageFormat: return "invalidImageFormat";
+    case ErrorCode::kSelectionCancelled: return "selectionCancelled";
   }
   return "unknown";
 }
