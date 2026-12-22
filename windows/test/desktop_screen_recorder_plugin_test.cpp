@@ -15,6 +15,7 @@
 #include "src/string_utils.h"
 #include "test/fake_monitor_provider.h"
 #include "test/fake_recording_session.h"
+#include "test/fake_screenshot.h"
 #include "test/fake_window_provider.h"
 
 namespace desktop_screen_recorder {
@@ -82,7 +83,9 @@ class PluginTest : public ::testing::Test {
       : control_(std::make_shared<FakeSessionControl>()),
         monitors_(std::make_shared<FakeMonitorProvider>()),
         windows_(std::make_shared<FakeWindowProvider>()),
-        plugin_(std::make_unique<InlineDispatcher>(), monitors_, windows_, FakeFactory(control_)) {}
+        screenshots_(std::make_shared<FakeScreenshotTaker>()),
+        plugin_(std::make_unique<InlineDispatcher>(), monitors_, windows_, screenshots_,
+                FakeFactory(control_)) {}
 
   Reply Call(const std::string& method,
              EncodableValue arguments = EncodableValue()) {
@@ -136,6 +139,7 @@ class PluginTest : public ::testing::Test {
   std::shared_ptr<FakeSessionControl> control_;
   std::shared_ptr<FakeMonitorProvider> monitors_;
   std::shared_ptr<FakeWindowProvider> windows_;
+  std::shared_ptr<FakeScreenshotTaker> screenshots_;
   DesktopScreenRecorderPlugin plugin_;
 };
 
@@ -445,6 +449,112 @@ TEST_F(PluginTest, AudioIsRejectedUntilImplemented) {
   EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "audioUnavailable");
   args[EncodableValue("audio")] = EncodableValue();
   EXPECT_TRUE(Call("startRecording", EncodableValue(args)).success) << "Null audio is silent";
+}
+
+EncodableValue ScreenshotArgs(EncodableValue destination) {
+  return EncodableValue(EncodableMap{
+      {EncodableValue("source"), EncodableValue(EncodableMap{
+                                     {EncodableValue("type"), EncodableValue("window")},
+                                     {EncodableValue("windowId"), EncodableValue(int64_t{77})},
+                                 })},
+      {EncodableValue("destination"), std::move(destination)},
+      {EncodableValue("format"), EncodableValue("webp")},
+      {EncodableValue("quality"), EncodableValue(55)},
+      {EncodableValue("showCursor"), EncodableValue(false)},
+      {EncodableValue("resolution"), EncodableValue("p1080")},
+  });
+}
+
+EncodableValue FileDestinationArg(const std::string& path) {
+  return EncodableValue(EncodableMap{
+      {EncodableValue("type"), EncodableValue("file")},
+      {EncodableValue("path"), EncodableValue(path)},
+  });
+}
+
+EncodableValue ClipboardDestinationArg() {
+  return EncodableValue(EncodableMap{{EncodableValue("type"), EncodableValue("clipboard")}});
+}
+
+TEST_F(PluginTest, TakeScreenshotPassesTheRequestAndReturnsTheResult) {
+  screenshots_->result = {L"C:\\s\\\x00e9.webp", 800, 600};
+  const Reply reply = Call("takeScreenshot", ScreenshotArgs(FileDestinationArg("C:\\s\\\xC3\xA9.webp")));
+  ASSERT_TRUE(reply.success) << reply.error_code;
+  const auto& map = std::get<EncodableMap>(reply.value);
+  EXPECT_EQ(std::get<std::string>(map.at(EncodableValue("path"))), "C:\\s\\\xC3\xA9.webp");
+  EXPECT_EQ(std::get<int32_t>(map.at(EncodableValue("width"))), 800);
+  EXPECT_EQ(std::get<int32_t>(map.at(EncodableValue("height"))), 600);
+
+  const auto requests = screenshots_->requests();
+  ASSERT_EQ(requests.size(), 1u);
+  const ScreenshotRequest& request = requests.front();
+  ASSERT_TRUE(std::holds_alternative<WindowTarget>(request.source));
+  EXPECT_EQ(WindowId(std::get<WindowTarget>(request.source).window), 77);
+  ASSERT_TRUE(std::holds_alternative<FileDestination>(request.destination));
+  EXPECT_EQ(std::get<FileDestination>(request.destination).path, L"C:\\s\\\x00e9.webp");
+  EXPECT_EQ(request.format, ImageFormat::kWebp);
+  EXPECT_EQ(request.quality, 55u);
+  EXPECT_FALSE(request.show_cursor);
+  EXPECT_EQ(request.resolution, VideoResolution::kP1080);
+}
+
+TEST_F(PluginTest, TakeScreenshotToTheClipboardReturnsNoPath) {
+  const Reply reply = Call("takeScreenshot", ScreenshotArgs(ClipboardDestinationArg()));
+  ASSERT_TRUE(reply.success) << reply.error_code;
+  EXPECT_TRUE(std::get<EncodableMap>(reply.value).at(EncodableValue("path")).IsNull());
+  EXPECT_TRUE(std::holds_alternative<ClipboardDestination>(
+      screenshots_->requests().front().destination));
+}
+
+TEST_F(PluginTest, TakeScreenshotDefaults) {
+  const Reply reply = Call("takeScreenshot", EncodableValue(EncodableMap{
+                                                 {EncodableValue("destination"),
+                                                  ClipboardDestinationArg()},
+                                             }));
+  ASSERT_TRUE(reply.success) << reply.error_code;
+  const ScreenshotRequest request = screenshots_->requests().front();
+  EXPECT_TRUE(std::holds_alternative<MonitorTarget>(request.source));
+  EXPECT_EQ(request.format, ImageFormat::kPng);
+  EXPECT_EQ(request.quality, 90u);
+  EXPECT_TRUE(request.show_cursor);
+  EXPECT_EQ(request.resolution, VideoResolution::kOriginal);
+}
+
+TEST_F(PluginTest, TakeScreenshotRejectsInvalidArguments) {
+  auto with = [](const char* key, EncodableValue value) {
+    auto args = std::get<EncodableMap>(ScreenshotArgs(ClipboardDestinationArg()));
+    args[EncodableValue(key)] = std::move(value);
+    return EncodableValue(args);
+  };
+  EXPECT_EQ(Call("takeScreenshot", with("format", EncodableValue("gif"))).error_code,
+            "invalidImageFormat");
+  EXPECT_EQ(Call("takeScreenshot", with("quality", EncodableValue(0))).error_code,
+            "invalidImageFormat");
+  EXPECT_EQ(Call("takeScreenshot", with("quality", EncodableValue(101))).error_code,
+            "invalidImageFormat");
+  EXPECT_EQ(Call("takeScreenshot", with("destination", FileDestinationArg(""))).error_code,
+            "invalidOutputPath");
+  EXPECT_EQ(Call("takeScreenshot", with("destination", EncodableValue())).error_code,
+            "invalidOutputPath");
+  EXPECT_EQ(Call("takeScreenshot", with("source", MonitorSource(EncodableValue("")))).error_code,
+            "monitorNotFound");
+  EXPECT_EQ(Call("takeScreenshot").error_code, "invalidOutputPath");
+  EXPECT_TRUE(screenshots_->requests().empty());
+}
+
+TEST_F(PluginTest, TakeScreenshotErrorsReachDart) {
+  screenshots_->error = RecorderError{ErrorCode::kFileAccessDenied, "denied", E_ACCESSDENIED};
+  EXPECT_EQ(Call("takeScreenshot", ScreenshotArgs(FileDestinationArg("a.webp"))).error_code,
+            "fileAccessDenied");
+}
+
+TEST_F(PluginTest, TakeScreenshotWhileRecordingIsAlreadyRecording) {
+  ASSERT_TRUE(Call("startRecording", StartArgs("a.mp4", 30)).success);
+  EXPECT_EQ(Call("takeScreenshot", ScreenshotArgs(ClipboardDestinationArg())).error_code,
+            "alreadyRecording");
+  EXPECT_TRUE(screenshots_->requests().empty());
+  ASSERT_TRUE(Call("stopRecording").success);
+  EXPECT_TRUE(Call("takeScreenshot", ScreenshotArgs(ClipboardDestinationArg())).success);
 }
 
 TEST_F(PluginTest, UnknownMethodIsNotImplemented) {
