@@ -45,6 +45,19 @@ enum RecorderErrorCode {
   /// The requested region is empty or does not fit inside its monitor.
   invalidRegion,
 
+  /// The requested microphone does not exist, e.g. it was unplugged.
+  audioDeviceNotFound,
+
+  /// Audio cannot be recorded: no audio source is selected, or the audio
+  /// device or encoder failed.
+  audioUnavailable,
+
+  /// `resumeRecording` was called while the recording is not paused.
+  notPaused,
+
+  /// The image format, its quality or the file extension is invalid.
+  invalidImageFormat,
+
   /// A code not known to this version of the plugin.
   unknown;
 

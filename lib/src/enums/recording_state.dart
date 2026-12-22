@@ -9,6 +9,10 @@ enum RecordingState {
   /// A recording session is active and frames are being processed.
   recording,
 
+  /// The recording is paused: nothing is written until it is resumed, and the
+  /// paused time is left out of the file.
+  paused,
+
   /// Capture has stopped and the output file is being finalized.
   stopping,
 

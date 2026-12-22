@@ -1,15 +1,15 @@
 import '../exceptions/recorder_exception.dart';
-import '../models/capture_source.dart';
+import '../models/audio_options.dart';
 import '../models/recording_options.dart';
+import 'capture_source_validator.dart';
 
 /// Checks [RecordingOptions] before they reach the platform.
 ///
 /// Throws [RecorderException] for the first invalid field. Checks that need
-/// the OS (whether the monitor or window exists, whether the region fits the
-/// monitor) are done by the platform.
+/// the OS are done by the platform.
 void validateRecordingOptions(RecordingOptions options) {
   final path = options.outputPath;
-  if (path.trim().isEmpty || !path.toLowerCase().endsWith('.mp4')) {
+  if (path.trim().isEmpty || fileExtension(path) != '.mp4') {
     throw RecorderException(
       RecorderErrorCode.invalidOutputPath,
       'Output path must be a non-empty path to an .mp4 file: "$path".',
@@ -22,37 +22,40 @@ void validateRecordingOptions(RecordingOptions options) {
       'Use one of ${RecordingOptions.supportedFps}.',
     );
   }
-  _validateSource(options.source);
+  validateCaptureSource(options.source);
+  final audio = options.audio;
+  if (audio != null) _validateAudio(audio, path);
 }
 
-void _validateSource(CaptureSource source) {
-  switch (source) {
-    case MonitorSource(:final monitorId):
-      _validateMonitorId(monitorId);
-    case WindowSource(:final windowId):
-      if (windowId == 0) {
-        throw const RecorderException(
-          RecorderErrorCode.windowNotFound,
-          'Window id must not be 0. Use a DesktopWindow.id from getWindows().',
-        );
-      }
-    case RegionSource(:final monitorId, :final x, :final y, :final width, :final height):
-      _validateMonitorId(monitorId);
-      if (x < 0 || y < 0 || width < 2 || height < 2) {
-        throw RecorderException(
-          RecorderErrorCode.invalidRegion,
-          'Region ${width}x$height at ($x, $y) is invalid: x and y must not be '
-          'negative and the size must be at least 2x2 pixels.',
-        );
-      }
-  }
-}
-
-void _validateMonitorId(String? monitorId) {
-  if (monitorId != null && monitorId.trim().isEmpty) {
+void _validateAudio(AudioOptions audio, String videoPath) {
+  if (!audio.systemAudio && audio.microphone == null) {
     throw const RecorderException(
-      RecorderErrorCode.monitorNotFound,
-      'Monitor id must not be empty. Use null for the primary monitor.',
+      RecorderErrorCode.audioUnavailable,
+      'AudioOptions must enable systemAudio or a microphone. '
+      'Use audio: null for a silent video.',
+    );
+  }
+  final deviceId = audio.microphone?.deviceId;
+  if (deviceId != null && deviceId.trim().isEmpty) {
+    throw const RecorderException(
+      RecorderErrorCode.audioDeviceNotFound,
+      'Microphone device id must not be empty. '
+      'Use MicrophoneSource.defaultDevice() for the default microphone.',
+    );
+  }
+  final audioPath = audio.separateAudioPath;
+  if (audioPath == null) return;
+  if (audioPath.trim().isEmpty ||
+      !AudioOptions.separateAudioExtensions.contains(fileExtension(audioPath))) {
+    throw RecorderException(
+      RecorderErrorCode.invalidOutputPath,
+      'Separate audio path must be a path to an .m4a or .wav file: "$audioPath".',
+    );
+  }
+  if (audioPath.toLowerCase() == videoPath.toLowerCase()) {
+    throw const RecorderException(
+      RecorderErrorCode.invalidOutputPath,
+      'The separate audio file must not be the video file.',
     );
   }
 }

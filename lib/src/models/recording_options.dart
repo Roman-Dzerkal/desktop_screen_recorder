@@ -1,5 +1,6 @@
 import '../enums/video_quality.dart';
 import '../enums/video_resolution.dart';
+import 'audio_options.dart';
 import 'capture_source.dart';
 
 /// Settings of one recording, passed to
@@ -38,6 +39,9 @@ class RecordingOptions {
   /// Upper limit for the video size; the content is scaled down to fit.
   final VideoResolution resolution;
 
+  /// Audio to record with the video, or `null` for a silent video.
+  final AudioOptions? audio;
+
   /// Whether to try a hardware H.264 encoder before the software one.
   ///
   /// Lowers CPU usage, but some GPU drivers leak OS handles on every
@@ -55,6 +59,7 @@ class RecordingOptions {
     this.showBorder = true,
     this.quality = VideoQuality.medium,
     this.resolution = VideoResolution.original,
+    this.audio,
     this.hardwareEncoder = false,
   })  : assert(source == null || monitorId == null, 'Pass either source or monitorId, not both.'),
         _source = source,
@@ -68,7 +73,8 @@ class RecordingOptions {
         _ => null,
       };
 
-  /// Returns a copy with the given fields replaced.
+  /// Returns a copy with the given fields replaced. [audio] cannot be reset to
+  /// `null` here; create new options instead.
   RecordingOptions copyWith({
     String? outputPath,
     int? fps,
@@ -77,6 +83,7 @@ class RecordingOptions {
     bool? showBorder,
     VideoQuality? quality,
     VideoResolution? resolution,
+    AudioOptions? audio,
     bool? hardwareEncoder,
   }) {
     return RecordingOptions(
@@ -87,6 +94,7 @@ class RecordingOptions {
       showBorder: showBorder ?? this.showBorder,
       quality: quality ?? this.quality,
       resolution: resolution ?? this.resolution,
+      audio: audio ?? this.audio,
       hardwareEncoder: hardwareEncoder ?? this.hardwareEncoder,
     );
   }
@@ -101,15 +109,16 @@ class RecordingOptions {
       other.showBorder == showBorder &&
       other.quality == quality &&
       other.resolution == resolution &&
+      other.audio == audio &&
       other.hardwareEncoder == hardwareEncoder;
 
   @override
   int get hashCode => Object.hash(
-      outputPath, fps, source, showCursor, showBorder, quality, resolution, hardwareEncoder);
+      outputPath, fps, source, showCursor, showBorder, quality, resolution, audio, hardwareEncoder);
 
   @override
   String toString() => 'RecordingOptions(outputPath: $outputPath, fps: $fps, '
       'source: $source, showCursor: $showCursor, '
       'showBorder: $showBorder, quality: ${quality.name}, '
-      'resolution: ${resolution.name}, hardwareEncoder: $hardwareEncoder)';
+      'resolution: ${resolution.name}, audio: $audio, hardwareEncoder: $hardwareEncoder)';
 }

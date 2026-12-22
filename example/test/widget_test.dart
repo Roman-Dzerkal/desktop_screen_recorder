@@ -87,6 +87,19 @@ class FakeRecorderPlatform
     _finished.add(_result);
     return _result;
   }
+
+  @override
+  Future<List<AudioDevice>> getAudioDevices() async => const [];
+
+  @override
+  Future<void> pauseRecording() async => _set(RecordingState.paused);
+
+  @override
+  Future<void> resumeRecording() async => _set(RecordingState.recording);
+
+  @override
+  Future<Screenshot> takeScreenshot(ScreenshotOptions options) async =>
+      const Screenshot(path: null, width: 1920, height: 1080);
 }
 
 Future<FakeRecorderPlatform> _pumpApp(WidgetTester tester) async {

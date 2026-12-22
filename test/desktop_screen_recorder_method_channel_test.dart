@@ -51,6 +51,7 @@ void main() {
       'quality': 'high',
       'resolution': 'p1080',
       'hardwareEncoder': true,
+      'audio': null,
     });
   });
 
@@ -332,5 +333,88 @@ void main() {
       platform.states,
       emitsInOrder([RecordingState.stopping, RecordingState.idle, emitsDone]),
     );
+  });
+
+  test('startRecording sends audio options', () async {
+    mockHandler((_) async => null);
+    await platform.startRecording(const RecordingOptions(
+      outputPath: 'a.mp4',
+      audio: AudioOptions(
+        systemAudio: true,
+        microphone: MicrophoneSource.defaultDevice(),
+        separateAudioPath: 'a.m4a',
+      ),
+    ));
+    expect((calls.single.arguments as Map)['audio'], {
+      'systemAudio': true,
+      'microphone': {'deviceId': null},
+      'separateAudioPath': 'a.m4a',
+    });
+  });
+
+  test('pauseRecording and resumeRecording call the platform', () async {
+    mockHandler((_) async => null);
+    await platform.pauseRecording();
+    await platform.resumeRecording();
+    expect(calls.map((c) => c.method), ['pauseRecording', 'resumeRecording']);
+  });
+
+  test('pauseRecording maps notPaused errors', () async {
+    mockHandler((_) async => throw PlatformException(code: 'notPaused'));
+    await expectLater(
+      platform.resumeRecording(),
+      throwsA(isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.notPaused)),
+    );
+  });
+
+  test('getAudioDevices parses devices', () async {
+    mockHandler((_) async => [
+          {'id': 'mic-1', 'name': 'USB Mic', 'isDefault': true},
+        ]);
+    expect(await platform.getAudioDevices(),
+        const [AudioDevice(id: 'mic-1', name: 'USB Mic', isDefault: true)]);
+    expect(calls.single.method, 'getAudioDevices');
+  });
+
+  test('takeScreenshot sends options and parses the result', () async {
+    mockHandler((_) async => {'path': r'C:\s\a.webp', 'width': 640, 'height': 480});
+    final shot = await platform.takeScreenshot(const ScreenshotOptions(
+      destination: ScreenshotDestination.file(r'C:\s\a.webp'),
+      source: WindowSource(7),
+      format: ImageFormat.webp,
+      quality: 75,
+      showCursor: false,
+      resolution: VideoResolution.p720,
+    ));
+    expect(shot, const Screenshot(path: r'C:\s\a.webp', width: 640, height: 480));
+    expect(calls.single.method, 'takeScreenshot');
+    expect(calls.single.arguments, {
+      'source': {'type': 'window', 'windowId': 7},
+      'destination': {'type': 'file', 'path': r'C:\s\a.webp'},
+      'format': 'webp',
+      'quality': 75,
+      'showCursor': false,
+      'resolution': 'p720',
+    });
+  });
+
+  test('takeScreenshot to the clipboard has no path', () async {
+    mockHandler((_) async => {'path': null, 'width': 1920, 'height': 1080});
+    final shot = await platform
+        .takeScreenshot(const ScreenshotOptions(destination: ScreenshotDestination.clipboard()));
+    expect(shot.path, isNull);
+    expect((calls.single.arguments as Map)['destination'], {'type': 'clipboard'});
+  });
+
+  test('stopRecording parses audioPath', () async {
+    mockHandler((_) async => {
+          'path': 'a.mp4',
+          'durationMicros': 1000000,
+          'width': 2,
+          'height': 2,
+          'endReason': 'stopRequested',
+          'audioPath': 'a.wav',
+        });
+    expect((await platform.stopRecording()).audioPath, 'a.wav');
   });
 }

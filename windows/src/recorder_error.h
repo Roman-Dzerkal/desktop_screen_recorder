@@ -25,6 +25,10 @@ enum class ErrorCode {
   kMonitorNotFound,
   kWindowNotFound,
   kInvalidRegion,
+  kAudioDeviceNotFound,
+  kAudioUnavailable,
+  kNotPaused,
+  kInvalidImageFormat,
 };
 
 // Name sent to Dart as PlatformException.code. Must match the Dart enum.
@@ -43,6 +47,10 @@ inline const char* ErrorCodeName(ErrorCode code) {
     case ErrorCode::kMonitorNotFound: return "monitorNotFound";
     case ErrorCode::kWindowNotFound: return "windowNotFound";
     case ErrorCode::kInvalidRegion: return "invalidRegion";
+    case ErrorCode::kAudioDeviceNotFound: return "audioDeviceNotFound";
+    case ErrorCode::kAudioUnavailable: return "audioUnavailable";
+    case ErrorCode::kNotPaused: return "notPaused";
+    case ErrorCode::kInvalidImageFormat: return "invalidImageFormat";
   }
   return "unknown";
 }
