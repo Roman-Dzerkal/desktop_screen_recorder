@@ -114,6 +114,32 @@ void main() {
     expect(File(path).lengthSync(), greaterThan(0));
   });
 
+  testWidgets('records a region of the primary monitor',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
+    final path = '${directory.path}\\region.mp4';
+    await recorder.startRecording(RecordingOptions(
+      outputPath: path,
+      source: RegionSource(
+          monitorId: primary.id, x: primary.width - 641, y: 100, width: 641, height: 361),
+    ));
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final result = await recorder.stopRecording();
+    expect(result.width, 640);
+    expect(result.height, 360);
+    expect(File(path).lengthSync(), greaterThan(0));
+
+    await expectLater(
+      recorder.startRecording(RecordingOptions(
+        outputPath: path,
+        source: RegionSource(x: primary.width - 10, y: 0, width: 11, height: 10),
+      )),
+      throwsA(
+          isA<RecorderException>().having((e) => e.code, 'code', RecorderErrorCode.invalidRegion)),
+    );
+  });
+
   testWidgets('records with the hardware encoder allowed',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();

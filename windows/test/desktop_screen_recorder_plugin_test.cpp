@@ -67,6 +67,25 @@ class PluginTest : public ::testing::Test {
     });
   }
 
+  static EncodableValue RegionSource(EncodableValue id, EncodableValue x, EncodableValue y,
+                                     EncodableValue width, EncodableValue height) {
+    return EncodableValue(EncodableMap{
+        {EncodableValue("type"), EncodableValue("region")},
+        {EncodableValue("monitorId"), std::move(id)},
+        {EncodableValue("x"), std::move(x)},
+        {EncodableValue("y"), std::move(y)},
+        {EncodableValue("width"), std::move(width)},
+        {EncodableValue("height"), std::move(height)},
+    });
+  }
+
+  // The monitor id of a MonitorTarget; fails the test for other targets.
+  static std::wstring MonitorIdOf(const RecordingOptions& options) {
+    const auto* target = std::get_if<MonitorTarget>(&options.source);
+    EXPECT_NE(target, nullptr);
+    return target ? target->monitor_id : L"<not a monitor>";
+  }
+
   static EncodableValue StartArgs(const std::string& path, int32_t fps) {
     return EncodableValue(EncodableMap{
         {EncodableValue("outputPath"), EncodableValue(path)},
@@ -145,7 +164,7 @@ TEST_F(PluginTest, StartRecordingPassesMonitorIdToFactory) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
   args[EncodableValue("source")] = MonitorSource(EncodableValue("\\\\.\\DISPLAY2"));
   ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
-  EXPECT_EQ(control_->last_options.monitor_id, L"\\\\.\\DISPLAY2");
+  EXPECT_EQ(MonitorIdOf(control_->last_options), L"\\\\.\\DISPLAY2");
   ASSERT_TRUE(Call("stopRecording").success);
 
   // A null id, a null source and an absent source all mean the primary
@@ -153,15 +172,15 @@ TEST_F(PluginTest, StartRecordingPassesMonitorIdToFactory) {
   for (const EncodableValue& source :
        {MonitorSource(EncodableValue()), EncodableValue()}) {
     args[EncodableValue("source")] = source;
-    control_->last_options.monitor_id = L"x";
+    control_->last_options.source = MonitorTarget{L"x"};
     ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
-    EXPECT_EQ(control_->last_options.monitor_id, L"");
+    EXPECT_EQ(MonitorIdOf(control_->last_options), L"");
     ASSERT_TRUE(Call("stopRecording").success);
   }
   args.erase(EncodableValue("source"));
-  control_->last_options.monitor_id = L"x";
+  control_->last_options.source = MonitorTarget{L"x"};
   ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
-  EXPECT_EQ(control_->last_options.monitor_id, L"");
+  EXPECT_EQ(MonitorIdOf(control_->last_options), L"");
 }
 
 TEST_F(PluginTest, StartRecordingPassesCursorAndBorderOptions) {
@@ -242,6 +261,45 @@ TEST_F(PluginTest, InvalidMonitorIdIsMonitorNotFound) {
   args[EncodableValue("source")] = MonitorSource(EncodableValue(42));
   EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
   args[EncodableValue("source")] = MonitorSource(EncodableValue(""));
+  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
+  EXPECT_EQ(control_->created, 0);
+}
+
+TEST_F(PluginTest, StartRecordingPassesRegionToFactory) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("source")] =
+      RegionSource(EncodableValue("\\\\.\\DISPLAY2"), EncodableValue(10), EncodableValue(20),
+                   EncodableValue(int64_t{300}), EncodableValue(200));
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  const auto* region = std::get_if<RegionTarget>(&control_->last_options.source);
+  ASSERT_NE(region, nullptr);
+  EXPECT_EQ(region->monitor_id, L"\\\\.\\DISPLAY2");
+  EXPECT_EQ(region->rect.x, 10u);
+  EXPECT_EQ(region->rect.y, 20u);
+  EXPECT_EQ(region->rect.width, 300u);
+  EXPECT_EQ(region->rect.height, 200u);
+  ASSERT_TRUE(Call("stopRecording").success);
+
+  args[EncodableValue("source")] = RegionSource(EncodableValue(), EncodableValue(0),
+                                                EncodableValue(0), EncodableValue(2),
+                                                EncodableValue(2));
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_EQ(std::get<RegionTarget>(control_->last_options.source).monitor_id, L"")
+      << "A null monitor id means the primary monitor";
+}
+
+TEST_F(PluginTest, MalformedRegionIsInvalidRegion) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  const EncodableValue bad[] = {EncodableValue(-1), EncodableValue(), EncodableValue("10"),
+                                EncodableValue(int64_t{1} << 40)};
+  for (const EncodableValue& value : bad) {
+    args[EncodableValue("source")] = RegionSource(EncodableValue(), EncodableValue(0), value,
+                                                  EncodableValue(10), EncodableValue(10));
+    EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "invalidRegion");
+  }
+  args[EncodableValue("source")] = RegionSource(EncodableValue(""), EncodableValue(0),
+                                                EncodableValue(0), EncodableValue(10),
+                                                EncodableValue(10));
   EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "monitorNotFound");
   EXPECT_EQ(control_->created, 0);
 }
