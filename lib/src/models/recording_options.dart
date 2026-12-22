@@ -42,10 +42,13 @@ class RecordingOptions {
   /// Audio to record with the video, or `null` for a silent video.
   final AudioOptions? audio;
 
-  /// Whether to try a hardware H.264 encoder before the software one.
+  /// Whether to encode on the GPU's hardware H.264 encoder.
   ///
-  /// Lowers CPU usage, but some GPU drivers leak OS handles on every
-  /// recording, so it is off by default.
+  /// Frames then stay on the GPU from capture to encoder, which cuts CPU
+  /// usage several times. If the GPU has no usable hardware encoder the
+  /// software one is used; [RecordingResult.encoder] tells which one was.
+  /// Tested on NVIDIA; AMD and Intel encoders go through the same Windows
+  /// interface. Off by default.
   final bool hardwareEncoder;
 
   /// Creates options that record [source], or the monitor [monitorId] if no

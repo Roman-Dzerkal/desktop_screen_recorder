@@ -1,4 +1,5 @@
 import '../enums/recording_end_reason.dart';
+import 'video_encoder_info.dart';
 
 /// Information about a successfully finalized recording.
 class RecordingResult {
@@ -22,6 +23,10 @@ class RecordingResult {
   /// `null` if none was requested.
   final String? audioPath;
 
+  /// The H.264 encoder that was used, or `null` if the platform does not
+  /// report it.
+  final VideoEncoderInfo? encoder;
+
   const RecordingResult({
     required this.path,
     required this.duration,
@@ -29,12 +34,14 @@ class RecordingResult {
     required this.height,
     this.endReason = RecordingEndReason.stopRequested,
     this.audioPath,
+    this.encoder,
   });
 
   /// Builds a result from a map sent by the native side.
   ///
   /// Expected keys: `path` (String), `durationMicros`, `width`, `height`
-  /// (int) and optionally `endReason` and `audioPath` (String).
+  /// (int) and optionally `endReason`, `audioPath` (String) and `encoder` (Map,
+  /// see [VideoEncoderInfo.fromMap]).
   factory RecordingResult.fromMap(Map<Object?, Object?> map) {
     return RecordingResult(
       path: map['path']! as String,
@@ -43,6 +50,10 @@ class RecordingResult {
       height: map['height']! as int,
       endReason: RecordingEndReason.fromName(map['endReason'] as String?),
       audioPath: map['audioPath'] as String?,
+      encoder: switch (map['encoder']) {
+        final Map<Object?, Object?> encoder => VideoEncoderInfo.fromMap(encoder),
+        _ => null,
+      },
     );
   }
 
@@ -54,12 +65,13 @@ class RecordingResult {
       other.width == width &&
       other.height == height &&
       other.endReason == endReason &&
-      other.audioPath == audioPath;
+      other.audioPath == audioPath &&
+      other.encoder == encoder;
 
   @override
-  int get hashCode => Object.hash(path, duration, width, height, endReason, audioPath);
+  int get hashCode => Object.hash(path, duration, width, height, endReason, audioPath, encoder);
 
   @override
   String toString() =>
-      'RecordingResult(path: $path, duration: $duration, ${width}x$height, ${endReason.name}${audioPath == null ? '' : ', audio: $audioPath'})';
+      'RecordingResult(path: $path, duration: $duration, ${width}x$height, ${endReason.name}${audioPath == null ? '' : ', audio: $audioPath'}${encoder == null ? '' : ', $encoder'})';
 }
