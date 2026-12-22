@@ -6,6 +6,7 @@
 #include <string>
 
 #include "bitrate_policy.h"
+#include "capture_target.h"
 #include "resolution_policy.h"
 #include "recorder_error.h"
 
@@ -16,8 +17,8 @@ struct RecordingOptions {
   uint32_t fps;
   // Used by the session factory to set up the capture source; the session
   // itself ignores them.
-  // MonitorInfo::id of the display to record; empty for the primary one.
-  std::wstring monitor_id;
+  // What to record; the primary monitor by default.
+  CaptureTarget source;
   bool show_cursor = true;
   bool show_border = true;  // Hiding it is best effort (Windows 11+).
   // Used by the session to pick the encoder bitrate.
