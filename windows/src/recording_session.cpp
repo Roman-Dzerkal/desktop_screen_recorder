@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <utility>
 
+#include "media_clock.h"
+
 namespace desktop_screen_recorder {
 
 namespace {
-
-constexpr int64_t kHnsPerSecond = 10'000'000;
 constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
 
 }  // namespace
@@ -15,9 +15,13 @@ constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
 RecordingSession::RecordingSession(std::unique_ptr<ICaptureSource> capture,
                                    std::unique_ptr<IVideoEncoder> encoder,
                                    winrt::com_ptr<ID3D11Device> device,
-                                   std::unique_ptr<IFrameProcessor> processor)
+                                   std::unique_ptr<IFrameProcessor> processor,
+                                   std::unique_ptr<AudioRecorder> audio,
+                                   IAudioSink* audio_sink)
     : capture_(std::move(capture)),
       encoder_(std::move(encoder)),
+      audio_(std::move(audio)),
+      audio_sink_(audio_sink),
       processor_(std::move(processor)),
       device_(std::move(device)) {
   if (!processor_) {
@@ -36,9 +40,15 @@ void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_er
   slot_ = std::make_unique<LatestFrameSlot>(device_, capture_->width(),
                                             capture_->height());
   const VideoSize output = processor_->output_size();
+  std::optional<AudioStreamConfig> audio_config;
+  if (audio_) {
+    const AudioFormat format = audio_->format();
+    audio_config = AudioStreamConfig{format.sample_rate, format.channels,
+                                     AudioBitrateFor(options.quality)};
+  }
   video_size_ = encoder_->Open(
       {options.output_path, output.width, output.height, fps_,
-       BitrateFor(options.quality, output.width, output.height, fps_)});
+       BitrateFor(options.quality, output.width, output.height, fps_), audio_config});
 
   capture_->Start(
       [this](const CapturedFrame& frame) {
@@ -55,7 +65,18 @@ void RecordingSession::Start(const RecordingOptions& options, ErrorHandler on_er
     throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
                                  "No frames were captured from the screen.");
   }
-  worker_ = std::thread(&RecordingSession::Run, this);
+  // Video frame 0 and audio position 0 are both at this moment.
+  const int64_t start_hns = QpcNowHns();
+  const auto start = std::chrono::steady_clock::now();
+  if (audio_) {
+    try {
+      audio_->Start(audio_sink_, start_hns, [this](const RecorderError& error) { Fail(error); });
+    } catch (...) {
+      capture_->Stop();
+      throw;
+    }
+  }
+  worker_ = std::thread(&RecordingSession::Run, this, start);
 }
 
 RecordingSummary RecordingSession::Stop() {
@@ -68,6 +89,14 @@ RecordingSummary RecordingSession::Stop() {
     error = error_;
     frames = frames_in_timeline_;
   }
+  if (!error && audio_) {
+    try {
+      audio_->Finish(TimestampHns(frames));
+    } catch (const RecorderErrorException& e) {
+      error = e.error();
+    }
+  }
+  audio_.reset();  // Nothing writes to the encoder after this.
   if (error) {
     try {
       encoder_->Finalize();  // Best effort: release the file.
@@ -116,11 +145,10 @@ int64_t RecordingSession::TimestampHns(int64_t frame_index) const {
   return frame_index * kHnsPerSecond / fps_;
 }
 
-void RecordingSession::Run() {
+void RecordingSession::Run(std::chrono::steady_clock::time_point start) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
 
   using Clock = std::chrono::steady_clock;
-  const Clock::time_point start = Clock::now();
   const auto frame_time = [this, start](int64_t index) {
     return start + std::chrono::nanoseconds(TimestampHns(index) * 100);
   };

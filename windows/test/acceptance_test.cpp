@@ -182,13 +182,15 @@ struct StressUsage {
 };
 
 // Records 200 times in a row (100 ms each) and samples handles and memory.
-StressUsage RunStress(bool hardware, VideoResolution resolution = VideoResolution::kOriginal) {
+StressUsage RunStress(bool hardware, VideoResolution resolution = VideoResolution::kOriginal,
+                      bool system_audio = false) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   TempFile file(L"stress.mp4");
   auto controller = MakeController();
   RecordingOptions options{file.path(), 30};
   options.hardware_encoder = hardware;
   options.resolution = resolution;
+  if (system_audio) options.audio = AudioCaptureOptions{true};
 
   StressUsage usage;
   auto record = [&] {
@@ -246,6 +248,14 @@ TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
 // session, so it must not leak either.
 TEST(AcceptanceStressTest, DISABLED_ScaledRecordingsDoNotLeak) {
   const StressUsage usage = RunStress(/*hardware=*/false, VideoResolution::kP720);
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
+}
+
+// The WASAPI loopback client and the AAC encoder are created per recording.
+TEST(AcceptanceStressTest, DISABLED_AudioRecordingsDoNotLeak) {
+  const StressUsage usage =
+      RunStress(/*hardware=*/false, VideoResolution::kOriginal, /*system_audio=*/true);
   EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }

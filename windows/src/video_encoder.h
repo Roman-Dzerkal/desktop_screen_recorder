@@ -4,9 +4,17 @@
 #include <d3d11.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace desktop_screen_recorder {
+
+// An AAC track next to the video. Input is 32-bit float PCM.
+struct AudioStreamConfig {
+  uint32_t sample_rate;  // 44100 or 48000.
+  uint32_t channels;     // 1 or 2.
+  uint32_t bitrate;      // 96000, 128000, 160000 or 192000.
+};
 
 struct VideoEncoderConfig {
   std::wstring output_path;
@@ -14,6 +22,7 @@ struct VideoEncoderConfig {
   uint32_t height;
   uint32_t fps;
   uint32_t bitrate;  // Target bits per second; must be positive.
+  std::optional<AudioStreamConfig> audio;  // No audio track if empty.
 };
 
 struct VideoSize {

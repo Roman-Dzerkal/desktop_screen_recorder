@@ -10,6 +10,7 @@
 
 #include <winrt/base.h>
 
+#include "audio_sink.h"
 #include "video_encoder.h"
 
 namespace desktop_screen_recorder {
@@ -19,7 +20,10 @@ namespace desktop_screen_recorder {
 // Frames are read back from the GPU into system memory (RGB32) and the Sink
 // Writer converts and encodes them. With |allow_hardware| a hardware encoder
 // is tried first, then the software one.
-class MfVideoEncoder final : public IVideoEncoder {
+//
+// With VideoEncoderConfig::audio it also writes an AAC track (IAudioSink),
+// which may be fed from another thread than the video.
+class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
  public:
   // Throws RecorderErrorException(kEncoderUnavailable) if Media Foundation
   // cannot be started.
@@ -35,6 +39,7 @@ class MfVideoEncoder final : public IVideoEncoder {
   void WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
                   int64_t duration_hns) override;
   void Finalize() override;
+  void WriteAudio(const float* samples, uint32_t frames, int64_t timestamp_hns) override;
 
   // Whether the Sink Writer picked a hardware H.264 encoder. Valid after a
   // successful Open(); false when |allow_hardware| is false or no hardware
@@ -45,6 +50,7 @@ class MfVideoEncoder final : public IVideoEncoder {
   HRESULT CreateWriter(const std::wstring& path, bool hardware);
   // Inspects the encoder MFT that |writer_| uses.
   bool UsesHardwareEncoder() const;
+  HRESULT AddAudioStream(IMFSinkWriter* writer);
   HRESULT EnsureDeviceManager();
   void EnsureStagingTexture();
 
@@ -54,6 +60,8 @@ class MfVideoEncoder final : public IVideoEncoder {
   winrt::com_ptr<IMFDXGIDeviceManager> device_manager_;
   winrt::com_ptr<IMFSinkWriter> writer_;
   DWORD stream_index_ = 0;
+  DWORD audio_stream_index_ = 0;
+  std::optional<AudioStreamConfig> audio_;
   uint32_t width_ = 0;
   uint32_t height_ = 0;
   uint32_t fps_ = 0;

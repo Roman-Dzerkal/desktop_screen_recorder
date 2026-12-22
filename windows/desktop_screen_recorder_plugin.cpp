@@ -137,6 +137,36 @@ std::variant<CaptureTarget, RecorderError> ParseSource(const EncodableValue* val
                        "Unknown capture source type \"" + *type + "\".", std::nullopt};
 }
 
+// Decodes the `audio` argument of startRecording. Absent or null means no
+// audio track.
+std::variant<std::optional<AudioCaptureOptions>, RecorderError> ParseAudio(
+    const EncodableValue* value) {
+  if (!value || value->IsNull()) return std::optional<AudioCaptureOptions>();
+  const auto* map = std::get_if<EncodableMap>(value);
+  if (!map) {
+    return RecorderError{ErrorCode::kAudioUnavailable, "Invalid argument: audio must be a map.",
+                         std::nullopt};
+  }
+  // TODO(0.4.0): microphone and separateAudioPath.
+  if (const EncodableValue* microphone = Find(*map, "microphone");
+      microphone && !microphone->IsNull()) {
+    return RecorderError{ErrorCode::kAudioUnavailable,
+                         "Recording a microphone is not supported yet.", std::nullopt};
+  }
+  if (const EncodableValue* path = Find(*map, "separateAudioPath"); path && !path->IsNull()) {
+    return RecorderError{ErrorCode::kAudioUnavailable,
+                         "Saving the audio track to a separate file is not supported yet.",
+                         std::nullopt};
+  }
+  AudioCaptureOptions options;
+  options.system_audio = AsBool(Find(*map, "systemAudio"), false);
+  if (!options.system_audio) {
+    return RecorderError{ErrorCode::kAudioUnavailable, "No audio source was selected.",
+                         std::nullopt};
+  }
+  return std::optional<AudioCaptureOptions>(options);
+}
+
 // Decodes the `destination` argument of takeScreenshot.
 std::variant<ScreenshotDestination, RecorderError> ParseDestination(const EncodableValue* value) {
   const auto* map = value ? std::get_if<EncodableMap>(value) : nullptr;
@@ -316,10 +346,10 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   const VideoResolution resolution =
       resolution_name ? ParseVideoResolution(*resolution_name).value_or(VideoResolution::kOriginal)
                       : VideoResolution::kOriginal;
-  // TODO(0.4.0): audio.
-  if (const EncodableValue* audio = Find(*map, "audio"); audio && !audio->IsNull()) {
-    result->Error(ErrorCodeName(ErrorCode::kAudioUnavailable),
-                  "Audio recording is not supported yet.");
+  std::variant<std::optional<AudioCaptureOptions>, RecorderError> audio =
+      ParseAudio(Find(*map, "audio"));
+  if (const auto* error = std::get_if<RecorderError>(&audio)) {
+    result->Error(ErrorCodeName(error->code), error->message);
     return;
   }
   std::variant<CaptureTarget, RecorderError> source = ParseSource(Find(*map, "source"));
@@ -331,7 +361,8 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   controller_->Start(
       {Utf8ToWide(*path), static_cast<uint32_t>(*fps), std::move(std::get<CaptureTarget>(source)),
        AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true),
-       quality, resolution, AsBool(Find(*map, "hardwareEncoder"), false)},
+       quality, resolution, AsBool(Find(*map, "hardwareEncoder"), false),
+       std::get<std::optional<AudioCaptureOptions>>(audio)},
       [this, result](std::optional<RecorderError> error) {
         dispatcher_->Post([result, error = std::move(error)] {
           if (error) {

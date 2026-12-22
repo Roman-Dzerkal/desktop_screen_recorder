@@ -441,14 +441,40 @@ TEST_F(PluginTest, SendsAResultEventForEveryFinishedRecording) {
   EXPECT_EQ(events->error_count(), 0);
 }
 
-TEST_F(PluginTest, AudioIsRejectedUntilImplemented) {
+TEST_F(PluginTest, StartRecordingPassesSystemAudio) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
   args[EncodableValue("audio")] = EncodableValue(EncodableMap{
       {EncodableValue("systemAudio"), EncodableValue(true)},
+      {EncodableValue("microphone"), EncodableValue()},
+      {EncodableValue("separateAudioPath"), EncodableValue()},
   });
-  EXPECT_EQ(Call("startRecording", EncodableValue(args)).error_code, "audioUnavailable");
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  ASSERT_TRUE(control_->last_options.audio.has_value());
+  EXPECT_TRUE(control_->last_options.audio->system_audio);
+  ASSERT_TRUE(Call("stopRecording").success);
+
   args[EncodableValue("audio")] = EncodableValue();
-  EXPECT_TRUE(Call("startRecording", EncodableValue(args)).success) << "Null audio is silent";
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_FALSE(control_->last_options.audio.has_value()) << "Null audio is silent";
+}
+
+TEST_F(PluginTest, UnsupportedAudioOptionsAreAudioUnavailable) {
+  auto start_with = [this](EncodableMap audio) {
+    auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+    args[EncodableValue("audio")] = EncodableValue(std::move(audio));
+    return Call("startRecording", EncodableValue(args)).error_code;
+  };
+  // TODO(0.4.0): microphone and separate file in the next stages.
+  EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(true)},
+                        {EncodableValue("microphone"),
+                         EncodableValue(EncodableMap{{EncodableValue("deviceId"), EncodableValue()}})}}),
+            "audioUnavailable");
+  EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(true)},
+                        {EncodableValue("separateAudioPath"), EncodableValue("a.wav")}}),
+            "audioUnavailable");
+  EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(false)}}),
+            "audioUnavailable");
+  EXPECT_EQ(control_->created.load(), 0);
 }
 
 EncodableValue ScreenshotArgs(EncodableValue destination) {

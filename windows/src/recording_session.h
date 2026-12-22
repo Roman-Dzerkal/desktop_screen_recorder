@@ -17,6 +17,8 @@
 #include <string>
 #include <thread>
 
+#include "audio_recorder.h"
+#include "audio_sink.h"
 #include "capture_source.h"
 #include "frame_processor.h"
 #include "latest_frame_slot.h"
@@ -32,14 +34,20 @@ namespace desktop_screen_recorder {
 // Frames are written at a constant rate of |fps|. When the screen does not
 // change, the last frame is repeated; when the encoder falls behind, frames
 // are skipped. Either way the video timeline matches wall-clock time.
+// An optional audio track shares the start time and is padded to the
+// length of the video when the recording stops.
 class RecordingSession final : public IRecordingSession {
  public:
   // |processor| turns captured frames into video frames; null passes them
-  // through at the capture size.
+  // through at the capture size. With |audio|, the track is written to
+  // |audio_sink|, usually the encoder itself, which must then also accept
+  // VideoEncoderConfig::audio.
   RecordingSession(std::unique_ptr<ICaptureSource> capture,
                    std::unique_ptr<IVideoEncoder> encoder,
                    winrt::com_ptr<ID3D11Device> device,
-                   std::unique_ptr<IFrameProcessor> processor = nullptr);
+                   std::unique_ptr<IFrameProcessor> processor = nullptr,
+                   std::unique_ptr<AudioRecorder> audio = nullptr,
+                   IAudioSink* audio_sink = nullptr);
 
   // Stops without finalizing if still running.
   ~RecordingSession() override;
@@ -53,7 +61,7 @@ class RecordingSession final : public IRecordingSession {
   RecordingSummary Stop() override;
 
  private:
-  void Run();
+  void Run(std::chrono::steady_clock::time_point start);
   void Halt();
   void Fail(const RecorderError& error);
   void OnSourceClosed();
@@ -61,6 +69,9 @@ class RecordingSession final : public IRecordingSession {
 
   std::unique_ptr<ICaptureSource> capture_;
   std::unique_ptr<IVideoEncoder> encoder_;
+  // After |encoder_|: destroyed first, so it stops writing to it.
+  std::unique_ptr<AudioRecorder> audio_;
+  IAudioSink* audio_sink_ = nullptr;
   std::unique_ptr<IFrameProcessor> processor_;
   winrt::com_ptr<ID3D11Device> device_;
   std::unique_ptr<LatestFrameSlot> slot_;

@@ -49,6 +49,16 @@ class TestWindow {
 
   HWND handle() const { return window_; }
 
+  // Repaints the client area with |color|.
+  void SetColor(COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    HBRUSH old = reinterpret_cast<HBRUSH>(
+        SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(brush)));
+    brush_ = brush;
+    RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+    if (old) DeleteObject(old);
+  }
+
   // Resizes the outer window (in the units of this thread's DPI awareness).
   void Resize(int width, int height) {
     SetWindowPos(window_, nullptr, 0, 0, width, height,
