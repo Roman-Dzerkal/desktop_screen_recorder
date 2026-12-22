@@ -40,9 +40,10 @@ class _RecorderPageState extends State<RecorderPage> {
 
   RecordingState _state = RecordingState.idle;
   int _fps = 30;
+  RecorderCapabilities? _capabilities; // null until loaded.
   List<Monitor> _monitors = const [];
   List<DesktopWindow> _windows = const [];
-  CaptureSource? _source = const MonitorSource(); // null until a window is picked.
+  CaptureSource? _source; // null until SourcePicker reports one.
   VideoResolution _resolution = VideoResolution.original;
   bool _showCursor = true;
   bool _showBorder = true;
@@ -81,11 +82,14 @@ class _RecorderPageState extends State<RecorderPage> {
 
   Future<void> _loadSources() async {
     try {
-      final monitors = await _recorder.getMonitors();
-      final windows = await _recorder.getWindows();
-      final audioDevices = await _recorder.getAudioDevices();
+      final capabilities = await _recorder.getCapabilities();
+      final monitors = capabilities.monitors ? await _recorder.getMonitors() : <Monitor>[];
+      final windows = capabilities.windows ? await _recorder.getWindows() : <DesktopWindow>[];
+      final audioDevices =
+          capabilities.audio ? await _recorder.getAudioDevices() : <AudioDevice>[];
       if (!mounted) return;
       setState(() {
+        _capabilities = capabilities;
         _monitors = monitors;
         _windows = windows;
         _audioDevices = audioDevices;
@@ -120,6 +124,8 @@ class _RecorderPageState extends State<RecorderPage> {
         ),
       );
     } on RecorderException catch (e) {
+      // Closing the dialog of the system is a choice, not a failure.
+      if (e.code == RecorderErrorCode.selectionCancelled) return;
       setState(() => _error = '$e');
     }
   }
@@ -171,6 +177,10 @@ class _RecorderPageState extends State<RecorderPage> {
     }
   }
 
+  static Future<void> _showInFolder(String path) => Platform.isWindows
+      ? Process.run('explorer', ['/select,', path])
+      : Process.run('xdg-open', [File(path).parent.path]);
+
   static String _resolutionLabel(VideoResolution resolution) => switch (resolution) {
         VideoResolution.original => 'Original',
         VideoResolution.p720 => '720p',
@@ -182,6 +192,7 @@ class _RecorderPageState extends State<RecorderPage> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    final capabilities = _capabilities;
     return Scaffold(
       appBar: AppBar(title: const Text('Desktop Screen Recorder')),
       body: SingleChildScrollView(
@@ -192,13 +203,15 @@ class _RecorderPageState extends State<RecorderPage> {
             Text('State: ${_state.name}',
                 key: const Key('state'), style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 24),
-            SourcePicker(
-              monitors: _monitors,
-              windows: _windows,
-              enabled: _canEdit,
-              onChanged: (source) => setState(() => _source = source),
-              onRefresh: _loadSources,
-            ),
+            if (capabilities != null)
+              SourcePicker(
+                capabilities: capabilities,
+                monitors: _monitors,
+                windows: _windows,
+                enabled: _canEdit,
+                onChanged: (source) => setState(() => _source = source),
+                onRefresh: _loadSources,
+              ),
             const SizedBox(height: 24),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -282,14 +295,16 @@ class _RecorderPageState extends State<RecorderPage> {
               ),
             ),
             const SizedBox(height: 16),
-            Text('Audio', style: Theme.of(context).textTheme.titleMedium),
-            AudioPanel(
-              value: _audio,
-              devices: _audioDevices,
-              enabled: _canEdit,
-              onChanged: (audio) => setState(() => _audio = audio),
-            ),
-            const SizedBox(height: 16),
+            if (capabilities?.audio ?? false) ...[
+              Text('Audio', style: Theme.of(context).textTheme.titleMedium),
+              AudioPanel(
+                value: _audio,
+                devices: _audioDevices,
+                enabled: _canEdit,
+                onChanged: (audio) => setState(() => _audio = audio),
+              ),
+              const SizedBox(height: 16),
+            ],
             Row(
               children: [
                 FilledButton.icon(
@@ -327,16 +342,18 @@ class _RecorderPageState extends State<RecorderPage> {
                     key: Key('sourceClosed')),
               const SizedBox(height: 8),
               TextButton.icon(
-                onPressed: () => Process.run('explorer', ['/select,', result.path]),
+                onPressed: () => _showInFolder(result.path),
                 icon: const Icon(Icons.folder_open),
-                label: const Text('Show in Explorer'),
+                label: const Text('Show in folder'),
               ),
             ],
-            const SizedBox(height: 24),
-            const Divider(),
-            Text('Screenshot', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            ScreenshotPanel(enabled: _canStart, onTake: _takeScreenshot),
+            if (capabilities?.screenshots ?? false) ...[
+              const SizedBox(height: 24),
+              const Divider(),
+              Text('Screenshot', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              ScreenshotPanel(enabled: _canStart, onTake: _takeScreenshot),
+            ],
             if (_screenshotMessage != null) ...[
               const SizedBox(height: 8),
               SelectableText(_screenshotMessage!, key: const Key('screenshotResult')),

@@ -56,6 +56,16 @@ void main() {
     expect(await recorder.getState(), RecordingState.idle);
   });
 
+  testWidgets('tells what the platform can do', (tester) async {
+    final capabilities = await DesktopScreenRecorder().getCapabilities();
+    // On Linux these tests run on X11, where the monitor is chosen by id.
+    expect(capabilities.monitors, isTrue);
+    expect(capabilities.systemPicker, isFalse);
+    expect(capabilities.windows, !notOnLinux);
+    expect(capabilities.audio, !notOnLinux);
+    expect(capabilities.screenshots, !notOnLinux);
+  });
+
   testWidgets('lists monitors and records each of them',
       timeout: const Timeout(Duration(seconds: 60)), (tester) async {
     final recorder = DesktopScreenRecorder();

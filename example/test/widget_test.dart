@@ -14,9 +14,25 @@ const _result = RecordingResult(
   height: 1080,
 );
 
+const _windowsCapabilities = RecorderCapabilities(
+  monitors: true,
+  windows: true,
+  regions: true,
+  audio: true,
+  screenshots: true,
+  hardwareEncoder: true,
+);
+
+/// A Wayland session on Linux.
+const _waylandCapabilities = RecorderCapabilities(regions: true, systemPicker: true);
+
 class FakeRecorderPlatform
     with MockPlatformInterfaceMixin
     implements DesktopScreenRecorderPlatform {
+  FakeRecorderPlatform({this.capabilities = _windowsCapabilities});
+
+  final RecorderCapabilities capabilities;
+  RecorderException? startError;
   final _states = StreamController<RecordingState>.broadcast();
   final _finished = StreamController<RecordingResult>.broadcast();
   RecordingState _state = RecordingState.idle;
@@ -51,6 +67,9 @@ class FakeRecorderPlatform
   Future<RecordingState> getState() async => _state;
 
   @override
+  Future<RecorderCapabilities> getCapabilities() async => capabilities;
+
+  @override
   Future<List<Monitor>> getMonitors() async => const [
         Monitor(
             id: r'\\.\DISPLAY1',
@@ -78,6 +97,7 @@ class FakeRecorderPlatform
 
   @override
   Future<void> startRecording(RecordingOptions options) async {
+    if (startError case final error?) throw error;
     started = options;
     _set(RecordingState.recording);
   }
@@ -123,8 +143,11 @@ class FakeRecorderPlatform
   }
 }
 
-Future<FakeRecorderPlatform> _pumpApp(WidgetTester tester) async {
-  final platform = FakeRecorderPlatform();
+Future<FakeRecorderPlatform> _pumpApp(
+  WidgetTester tester, {
+  RecorderCapabilities capabilities = _windowsCapabilities,
+}) async {
+  final platform = FakeRecorderPlatform(capabilities: capabilities);
   DesktopScreenRecorderPlatform.instance = platform;
   await tester.binding.setSurfaceSize(const Size(1000, 1400));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -198,6 +221,38 @@ void main() {
     await tester.pumpAndSettle();
     await _tapKey(tester, 'start');
     expect(platform.started!.source, const RegionSource(x: 100, y: 0, width: 640, height: 480));
+  });
+
+  testWidgets('offers only the system picker and regions on Wayland', (tester) async {
+    final platform = await _pumpApp(tester, capabilities: _waylandCapabilities);
+    expect(find.text('Window'), findsNothing);
+    expect(find.text('Audio'), findsNothing);
+    expect(find.text('Screenshot'), findsNothing);
+
+    await _tapKey(tester, 'start');
+    expect(platform.started!.source, const SystemPickerSource());
+    await _tapKey(tester, 'stop');
+
+    await _tapKey(tester, 'reuseSelection');
+    await _tapKey(tester, 'start');
+    expect(platform.started!.source, const SystemPickerSource(reuseSelection: true));
+    await _tapKey(tester, 'stop');
+
+    await tester.tap(find.text('Region'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('monitor')), findsNothing);
+    await _tapKey(tester, 'start');
+    expect(platform.started!.source, const RegionSource(x: 0, y: 0, width: 1280, height: 720));
+  });
+
+  testWidgets('shows no error when the user closes the system dialog', (tester) async {
+    final platform = await _pumpApp(tester, capabilities: _waylandCapabilities);
+    platform.startError = const RecorderException(RecorderErrorCode.selectionCancelled, '');
+    await _tapKey(tester, 'start');
+    expect(find.byKey(const Key('error')), findsNothing);
+    platform.startError = const RecorderException(RecorderErrorCode.captureUnavailable, '');
+    await _tapKey(tester, 'start');
+    expect(find.byKey(const Key('error')), findsOneWidget);
   });
 
   testWidgets('records system audio and a microphone with a separate file', (tester) async {
