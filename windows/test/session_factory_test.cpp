@@ -66,6 +66,28 @@ TEST_F(MonitorSessionFactoryTest, EmptyIdRecordsPrimaryMonitor) {
   EXPECT_EQ(session->Stop().width, primary.width & ~1u);
 }
 
+TEST_F(MonitorSessionFactoryTest, ResolutionScalesThePrimaryMonitorDown) {
+  const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
+  RecordingOptions options{L"", 30};
+  options.resolution = VideoResolution::kP720;
+  const VideoSize expected = FitResolution(primary.width, primary.height, options.resolution);
+  if (expected.width == primary.width) GTEST_SKIP() << "The primary monitor is already small.";
+
+  TempFile file(L"scaled.mp4");
+  options.output_path = file.path();
+  auto session = factory_.Create(options);
+  session->Start(options, nullptr);
+  std::this_thread::sleep_for(500ms);
+  const RecordingSummary summary = session->Stop();
+  EXPECT_EQ(summary.width, expected.width);
+  EXPECT_EQ(summary.height, expected.height);
+  Mp4Info info;
+  ASSERT_TRUE(InspectMp4(file.path(), &info));
+  EXPECT_EQ(info.width, expected.width);
+  EXPECT_EQ(info.height, expected.height);
+  EXPECT_GE(info.frames, 10);
+}
+
 TEST_F(MonitorSessionFactoryTest, UnknownMonitorIsMonitorNotFound) {
   try {
     factory_.Create({L"unused.mp4", 30, L"\\\\.\\DISPLAY_MISSING"});

@@ -1,0 +1,50 @@
+#ifndef DESKTOP_SCREEN_RECORDER_FRAME_PROCESSOR_H_
+#define DESKTOP_SCREEN_RECORDER_FRAME_PROCESSOR_H_
+
+#include <d3d11.h>
+
+#include <cstdint>
+
+#include "video_encoder.h"
+
+namespace desktop_screen_recorder {
+
+// A rectangle of a frame, in pixels.
+struct FrameRect {
+  uint32_t x;
+  uint32_t y;
+  uint32_t width;
+  uint32_t height;
+};
+
+// Turns a captured BGRA frame into a BGRA frame of the video size: crops,
+// scales and letterboxes on the GPU as needed. Used from a single thread.
+class IFrameProcessor {
+ public:
+  virtual ~IFrameProcessor() = default;
+
+  // Size of the frames Process() returns.
+  virtual VideoSize output_size() const = 0;
+
+  // |content| is the valid top-left area of |frame|; it can be smaller than
+  // the texture, e.g. after a captured window shrank. Returns a texture that
+  // stays valid until the next call; it may be |frame| itself.
+  // Throws RecorderErrorException.
+  virtual ID3D11Texture2D* Process(ID3D11Texture2D* frame, VideoSize content) = 0;
+};
+
+// Passes frames through unchanged. For a full monitor at its own size.
+class PassthroughProcessor final : public IFrameProcessor {
+ public:
+  explicit PassthroughProcessor(VideoSize size) : size_(size) {}
+
+  VideoSize output_size() const override { return size_; }
+  ID3D11Texture2D* Process(ID3D11Texture2D* frame, VideoSize) override { return frame; }
+
+ private:
+  VideoSize size_;
+};
+
+}  // namespace desktop_screen_recorder
+
+#endif  // DESKTOP_SCREEN_RECORDER_FRAME_PROCESSOR_H_

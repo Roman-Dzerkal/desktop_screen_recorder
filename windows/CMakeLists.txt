@@ -27,6 +27,7 @@ list(APPEND PLUGIN_SOURCES
   "src/capture_source.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
+  "src/frame_processor.h"
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"
   "src/mf_video_encoder.cpp"
@@ -39,6 +40,8 @@ list(APPEND PLUGIN_SOURCES
   "src/recording_session.cpp"
   "src/recording_session.h"
   "src/recording_session_interface.h"
+  "src/resolution_policy.cpp"
+  "src/resolution_policy.h"
   "src/serial_executor.cpp"
   "src/serial_executor.h"
   "src/session_factory.cpp"
@@ -46,6 +49,8 @@ list(APPEND PLUGIN_SOURCES
   "src/string_utils.h"
   "src/ui_dispatcher.h"
   "src/video_encoder.h"
+  "src/video_processor_scaler.cpp"
+  "src/video_processor_scaler.h"
   "src/wgc_capture.cpp"
   "src/wgc_capture.h"
   "src/win32_monitor_provider.cpp"
@@ -137,8 +142,10 @@ add_executable(${TEST_RUNNER}
   test/monitor_provider_test.cpp
   test/recorder_controller_test.cpp
   test/recording_session_test.cpp
+  test/resolution_policy_test.cpp
   test/session_factory_test.cpp
   test/test_utils.h
+  test/video_processor_scaler_test.cpp
   test/wgc_capture_test.cpp
   ${PLUGIN_SOURCES}
 )

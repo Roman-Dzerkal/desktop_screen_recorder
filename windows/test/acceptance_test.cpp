@@ -135,6 +135,37 @@ INSTANTIATE_TEST_SUITE_P(Fps, AcceptanceTest,
                          ::testing::Combine(::testing::Values(15u, 24u, 30u, 60u),
                                             ::testing::Bool()));
 
+// Scaling to 720p at 60 fps: frames go through the GPU video processor and
+// the encoder gets fewer pixels, so CPU should drop compared with the
+// original size.
+TEST(ScaledAcceptanceTest, RecordsScaledDownAt60Fps) {
+  winrt::init_apartment(winrt::apartment_type::multi_threaded);
+  if (!WgcCapture::IsSupported()) GTEST_SKIP() << "WGC is not supported here.";
+  TempFile file(L"scaled_60.mp4");
+  auto controller = MakeController();
+  RecordingOptions options{file.path(), 60};
+  options.resolution = VideoResolution::kP720;
+
+  const double cpu_before = CpuSeconds();
+  const auto wall_before = std::chrono::steady_clock::now();
+  auto outcome = RecordWithController(*controller, options, 3s);
+  const double cpu_load =
+      (CpuSeconds() - cpu_before) /
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_before).count();
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome))
+      << std::get<RecorderError>(outcome).message;
+  const auto& result = std::get<RecordingResult>(outcome);
+
+  Mp4Info info;
+  ASSERT_TRUE(InspectMp4(file.path(), &info));
+  std::printf("  fps=60 software, p720: %ux%u, %d frames, CPU %.0f%% of one core\n", result.width,
+              result.height, info.frames, cpu_load * 100);
+  EXPECT_LE(result.width, 1280u);
+  EXPECT_LE(result.height, 720u);
+  EXPECT_EQ(info.width, result.width);
+  EXPECT_GE(info.frames, 60 * 3 * 0.8);
+}
+
 namespace {
 
 struct StressUsage {
@@ -145,12 +176,13 @@ struct StressUsage {
 };
 
 // Records 200 times in a row (100 ms each) and samples handles and memory.
-StressUsage RunStress(bool hardware) {
+StressUsage RunStress(bool hardware, VideoResolution resolution = VideoResolution::kOriginal) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   TempFile file(L"stress.mp4");
   auto controller = MakeController();
   RecordingOptions options{file.path(), 30};
   options.hardware_encoder = hardware;
+  options.resolution = resolution;
 
   StressUsage usage;
   auto record = [&] {
@@ -201,6 +233,14 @@ TEST(AcceptanceStressTest, DISABLED_TwoHundredSequentialRecordingsDoNotLeak) {
   EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   // Compare the second half with the first half: a leak of even 1 MB per
   // recording would add 100 MB between the halves.
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
+}
+
+// The GPU scaler (video processor, its views and textures) is created per
+// session, so it must not leak either.
+TEST(AcceptanceStressTest, DISABLED_ScaledRecordingsDoNotLeak) {
+  const StressUsage usage = RunStress(/*hardware=*/false, VideoResolution::kP720);
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }
 

@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "capture_source.h"
+#include "frame_processor.h"
 #include "latest_frame_slot.h"
 #include "recorder_error.h"
 #include "recording_session_interface.h"
@@ -25,16 +26,20 @@
 
 namespace desktop_screen_recorder {
 
-// One recording: connects a capture source to a video encoder.
+// One recording: connects a capture source to a video encoder through a
+// frame processor (crop and scale).
 //
 // Frames are written at a constant rate of |fps|. When the screen does not
 // change, the last frame is repeated; when the encoder falls behind, frames
 // are skipped. Either way the video timeline matches wall-clock time.
 class RecordingSession final : public IRecordingSession {
  public:
+  // |processor| turns captured frames into video frames; null passes them
+  // through at the capture size.
   RecordingSession(std::unique_ptr<ICaptureSource> capture,
                    std::unique_ptr<IVideoEncoder> encoder,
-                   winrt::com_ptr<ID3D11Device> device);
+                   winrt::com_ptr<ID3D11Device> device,
+                   std::unique_ptr<IFrameProcessor> processor = nullptr);
 
   // Stops without finalizing if still running.
   ~RecordingSession() override;
@@ -54,6 +59,7 @@ class RecordingSession final : public IRecordingSession {
 
   std::unique_ptr<ICaptureSource> capture_;
   std::unique_ptr<IVideoEncoder> encoder_;
+  std::unique_ptr<IFrameProcessor> processor_;
   winrt::com_ptr<ID3D11Device> device_;
   std::unique_ptr<LatestFrameSlot> slot_;
 
