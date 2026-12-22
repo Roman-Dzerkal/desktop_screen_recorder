@@ -57,7 +57,7 @@ TEST_F(WgcCaptureTest, CapturesFramesFromPrimaryMonitor) {
         }
         ++frames;
       },
-      [&](const RecorderError&) { ++errors; });
+      [&](const RecorderError&) { ++errors; }, nullptr);
 
   // WGC delivers frames only when the screen changes, but always at least
   // the first one.
@@ -77,7 +77,7 @@ TEST_F(WgcCaptureTest, CapturesFramesFromPrimaryMonitor) {
 TEST_F(WgcCaptureTest, StopIsIdempotentAndSafeBeforeStart) {
   auto capture = WgcCapture::ForPrimaryMonitor(CreateD3D11Device());
   capture->Stop();
-  capture->Start([](const CapturedFrame&) {}, [](const RecorderError&) {});
+  capture->Start([](const CapturedFrame&) {}, [](const RecorderError&) {}, nullptr);
   capture->Stop();
   capture->Stop();
 }
@@ -88,7 +88,7 @@ TEST_F(WgcCaptureTest, RepeatedSessionsDoNotFail) {
     auto capture = WgcCapture::ForPrimaryMonitor(device);
     std::atomic<int> frames{0};
     capture->Start([&](const CapturedFrame&) { ++frames; },
-                   [](const RecorderError&) {});
+                   [](const RecorderError&) {}, nullptr);
     std::this_thread::sleep_for(50ms);
     capture->Stop();
   }
@@ -104,7 +104,7 @@ TEST_F(WgcCaptureTest, EveryOptionCombinationCaptures) {
       std::atomic<int> frames{0};
       std::atomic<int> errors{0};
       capture->Start([&](const CapturedFrame&) { ++frames; },
-                     [&](const RecorderError&) { ++errors; });
+                     [&](const RecorderError&) { ++errors; }, nullptr);
       std::this_thread::sleep_for(300ms);
       capture->Stop();
       EXPECT_GT(frames, 0);
@@ -160,7 +160,7 @@ std::vector<uint8_t> CaptureSquare(bool show_cursor, POINT center, int size) {
         done = true;
         copied.notify_all();
       },
-      [](const RecorderError&) {});
+      [](const RecorderError&) {}, nullptr);
   {
     std::unique_lock lock(mutex);
     copied.wait_for(lock, 2s, [&] { return done; });

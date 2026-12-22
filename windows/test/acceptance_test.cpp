@@ -23,6 +23,7 @@
 #include "src/wgc_capture.h"
 #include "src/win32_monitor_provider.h"
 #include "test/test_utils.h"
+#include "test/test_window.h"
 
 namespace desktop_screen_recorder {
 namespace test {
@@ -80,7 +81,7 @@ std::variant<RecordingResult, RecorderError> RecordWithController(
 
 // A controller wired to the production session factory.
 std::unique_ptr<RecorderController> MakeController() {
-  auto factory = std::make_shared<MonitorSessionFactory>(
+  auto factory = std::make_shared<WgcSessionFactory>(
       std::make_shared<const Win32MonitorProvider>());
   return std::make_unique<RecorderController>(
       [factory](const RecordingOptions& options) { return factory->Create(options); }, nullptr);
@@ -252,6 +253,45 @@ TEST(AcceptanceStressTest, DISABLED_HardwareEncoderLeakReport) {
   const long growth = static_cast<long>(usage.after.handles) - static_cast<long>(usage.before.handles);
   std::printf("  hardware encoder: %+ld handles over 200 recordings (%.1f per recording)\n",
               growth, growth / 200.0);
+}
+
+// Report only: every window gets a new capture item, and Windows keeps a
+// few handles per item for the life of the process. Records 60 different
+// windows, then the same window 60 times (its item is cached).
+TEST(AcceptanceStressTest, DISABLED_WindowRecordingsLeakReport) {
+  winrt::init_apartment(winrt::apartment_type::multi_threaded);
+  TempFile file(L"window_stress.mp4");
+  auto controller = MakeController();
+  auto record = [&](HWND window) {
+    RecordingOptions options{file.path(), 30, WindowTarget{window}};
+    auto outcome = RecordWithController(*controller, options, 100ms);
+    if (auto error = std::get_if<RecorderError>(&outcome)) ADD_FAILURE() << error->message;
+  };
+
+  {
+    TestWindow warm_up(L"dsr stress warm-up", 400, 300, RGB(0, 0, 255));
+    for (int i = 0; i < 3; ++i) record(warm_up.handle());
+  }
+  const ProcessUsage before = CurrentUsage();
+  for (int i = 0; i < 60; ++i) {
+    TestWindow window(L"dsr stress " + std::to_wstring(i), 400, 300, RGB(0, 0, 255));
+    record(window.handle());
+  }
+  const ProcessUsage after_new = CurrentUsage();
+  {
+    TestWindow window(L"dsr stress same", 400, 300, RGB(0, 0, 255));
+    for (int i = 0; i < 60; ++i) record(window.handle());
+  }
+  const ProcessUsage after_same = CurrentUsage();
+
+  const long new_growth = static_cast<long>(after_new.handles) - static_cast<long>(before.handles);
+  const long same_growth =
+      static_cast<long>(after_same.handles) - static_cast<long>(after_new.handles);
+  std::printf("  60 new windows: %+ld handles (%.1f per window), %.0f -> %.0f MB\n", new_growth,
+              new_growth / 60.0, before.private_bytes / 1048576.0,
+              after_new.private_bytes / 1048576.0);
+  std::printf("  same window 60 times: %+ld handles, %.0f MB\n", same_growth,
+              after_same.private_bytes / 1048576.0);
 }
 
 }  // namespace test

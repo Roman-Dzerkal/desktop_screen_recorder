@@ -1,4 +1,4 @@
-// Records every connected monitor through MonitorSessionFactory. Needs an
+// Records every connected monitor through WgcSessionFactory. Needs an
 // interactive desktop session.
 
 #include <gtest/gtest.h>
@@ -19,7 +19,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-class MonitorSessionFactoryTest : public ::testing::Test {
+class WgcSessionFactoryTest : public ::testing::Test {
  protected:
   void SetUp() override {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -28,12 +28,12 @@ class MonitorSessionFactoryTest : public ::testing::Test {
 
   std::shared_ptr<const IMonitorProvider> monitors_ =
       std::make_shared<const Win32MonitorProvider>();
-  MonitorSessionFactory factory_{monitors_};
+  WgcSessionFactory factory_{monitors_};
 };
 
 }  // namespace
 
-TEST_F(MonitorSessionFactoryTest, RecordsEachMonitorAtItsSize) {
+TEST_F(WgcSessionFactoryTest, RecordsEachMonitorAtItsSize) {
   for (const MonitorInfo& monitor : monitors_->List()) {
     SCOPED_TRACE(monitor.id);
     TempFile file(L"monitor.mp4");
@@ -42,7 +42,7 @@ TEST_F(MonitorSessionFactoryTest, RecordsEachMonitorAtItsSize) {
     // Twice: the second session reuses the cached capture item.
     for (int i = 0; i < 2; ++i) {
       auto session = factory_.Create(options);
-      session->Start(options, nullptr);
+      session->Start(options, nullptr, nullptr);
       std::this_thread::sleep_for(300ms);
       const RecordingSummary summary = session->Stop();
 
@@ -56,17 +56,17 @@ TEST_F(MonitorSessionFactoryTest, RecordsEachMonitorAtItsSize) {
   }
 }
 
-TEST_F(MonitorSessionFactoryTest, EmptyIdRecordsPrimaryMonitor) {
+TEST_F(WgcSessionFactoryTest, EmptyIdRecordsPrimaryMonitor) {
   const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
   TempFile file(L"primary.mp4");
   const RecordingOptions options{file.path(), 30, MonitorTarget{}};
   auto session = factory_.Create(options);
-  session->Start(options, nullptr);
+  session->Start(options, nullptr, nullptr);
   std::this_thread::sleep_for(200ms);
   EXPECT_EQ(session->Stop().width, primary.width & ~1u);
 }
 
-TEST_F(MonitorSessionFactoryTest, ResolutionScalesThePrimaryMonitorDown) {
+TEST_F(WgcSessionFactoryTest, ResolutionScalesThePrimaryMonitorDown) {
   const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
   RecordingOptions options{L"", 30};
   options.resolution = VideoResolution::kP720;
@@ -76,7 +76,7 @@ TEST_F(MonitorSessionFactoryTest, ResolutionScalesThePrimaryMonitorDown) {
   TempFile file(L"scaled.mp4");
   options.output_path = file.path();
   auto session = factory_.Create(options);
-  session->Start(options, nullptr);
+  session->Start(options, nullptr, nullptr);
   std::this_thread::sleep_for(500ms);
   const RecordingSummary summary = session->Stop();
   EXPECT_EQ(summary.width, expected.width);
@@ -88,7 +88,7 @@ TEST_F(MonitorSessionFactoryTest, ResolutionScalesThePrimaryMonitorDown) {
   EXPECT_GE(info.frames, 10);
 }
 
-TEST_F(MonitorSessionFactoryTest, RecordsARegionOfEachMonitor) {
+TEST_F(WgcSessionFactoryTest, RecordsARegionOfEachMonitor) {
   for (const MonitorInfo& monitor : monitors_->List()) {
     SCOPED_TRACE(monitor.id);
     TempFile file(L"region.mp4");
@@ -97,7 +97,7 @@ TEST_F(MonitorSessionFactoryTest, RecordsARegionOfEachMonitor) {
                          static_cast<uint32_t>(monitor.height) - 361, 641, 361};
     const RecordingOptions options{file.path(), 30, RegionTarget{monitor.id, rect}};
     auto session = factory_.Create(options);
-    session->Start(options, nullptr);
+    session->Start(options, nullptr, nullptr);
     std::this_thread::sleep_for(300ms);
     const RecordingSummary summary = session->Stop();
     EXPECT_EQ(summary.width, 640u);
@@ -110,21 +110,21 @@ TEST_F(MonitorSessionFactoryTest, RecordsARegionOfEachMonitor) {
   }
 }
 
-TEST_F(MonitorSessionFactoryTest, RegionIsScaledDownToTheResolutionLimit) {
+TEST_F(WgcSessionFactoryTest, RegionIsScaledDownToTheResolutionLimit) {
   const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
   if (primary.width < 1600 || primary.height < 900) GTEST_SKIP() << "Monitor too small.";
   TempFile file(L"region_scaled.mp4");
   RecordingOptions options{file.path(), 30, RegionTarget{L"", FrameRect{0, 0, 1600, 900}}};
   options.resolution = VideoResolution::kP720;
   auto session = factory_.Create(options);
-  session->Start(options, nullptr);
+  session->Start(options, nullptr, nullptr);
   std::this_thread::sleep_for(300ms);
   const RecordingSummary summary = session->Stop();
   EXPECT_EQ(summary.width, 1280u);
   EXPECT_EQ(summary.height, 720u);
 }
 
-TEST_F(MonitorSessionFactoryTest, RegionOutsideTheMonitorIsInvalidRegion) {
+TEST_F(WgcSessionFactoryTest, RegionOutsideTheMonitorIsInvalidRegion) {
   const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
   const uint32_t width = static_cast<uint32_t>(primary.width);
   const uint32_t height = static_cast<uint32_t>(primary.height);
@@ -147,7 +147,7 @@ TEST_F(MonitorSessionFactoryTest, RegionOutsideTheMonitorIsInvalidRegion) {
   }
 }
 
-TEST_F(MonitorSessionFactoryTest, RegionOnUnknownMonitorIsMonitorNotFound) {
+TEST_F(WgcSessionFactoryTest, RegionOnUnknownMonitorIsMonitorNotFound) {
   try {
     factory_.Create({L"unused.mp4", 30, RegionTarget{L"\\\\.\\DISPLAY_MISSING", {0, 0, 10, 10}}});
     FAIL() << "Create() should have thrown";
@@ -156,7 +156,7 @@ TEST_F(MonitorSessionFactoryTest, RegionOnUnknownMonitorIsMonitorNotFound) {
   }
 }
 
-TEST_F(MonitorSessionFactoryTest, UnknownMonitorIsMonitorNotFound) {
+TEST_F(WgcSessionFactoryTest, UnknownMonitorIsMonitorNotFound) {
   try {
     factory_.Create({L"unused.mp4", 30, MonitorTarget{L"\\\\.\\DISPLAY_MISSING"}});
     FAIL() << "Create() should have thrown";
