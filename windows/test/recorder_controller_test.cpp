@@ -34,8 +34,12 @@ class RecorderControllerTest : public ::testing::Test {
 
   std::optional<RecorderError> Start(uint32_t fps = 30,
                                      std::wstring path = L"C:\\v\\a.mp4") {
+    return Start(RecordingOptions{std::move(path), fps});
+  }
+
+  std::optional<RecorderError> Start(RecordingOptions options) {
     std::promise<std::optional<RecorderError>> done;
-    controller_->Start({std::move(path), fps},
+    controller_->Start(std::move(options),
                        [&done](std::optional<RecorderError> error) {
                          done.set_value(std::move(error));
                        });
@@ -93,6 +97,21 @@ TEST_F(RecorderControllerTest, StartThenStopReturnsResultAndGoesThroughStates) {
                           RecordingState::kStarting, RecordingState::kRecording,
                           RecordingState::kStopping, RecordingState::kIdle}));
   EXPECT_EQ(control_->stopped, 1);
+}
+
+TEST_F(RecorderControllerTest, ResultHasTheSeparateAudioPath) {
+  RecordingOptions options{L"C:\\v\\a.mp4", 30};
+  options.audio = AudioCaptureOptions{true, std::nullopt, L"C:\\v\\a.wav"};
+  ASSERT_FALSE(Start(options).has_value());
+  auto outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
+  EXPECT_EQ(std::get<RecordingResult>(outcome).audio_path, std::optional<std::wstring>(L"C:\\v\\a.wav"));
+
+  // The next recording without a separate file has none.
+  ASSERT_FALSE(Start().has_value());
+  outcome = Stop();
+  ASSERT_TRUE(std::holds_alternative<RecordingResult>(outcome));
+  EXPECT_FALSE(std::get<RecordingResult>(outcome).audio_path.has_value());
 }
 
 TEST_F(RecorderControllerTest, InvalidOptionsFailSynchronously) {

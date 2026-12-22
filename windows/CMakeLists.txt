@@ -21,11 +21,15 @@ list(APPEND PLUGIN_SOURCES
   "desktop_screen_recorder_plugin.cpp"
   "desktop_screen_recorder_plugin.h"
   "src/audio_device_provider.h"
+  "src/audio_file_writer.h"
+  "src/audio_file_writer_factory.cpp"
+  "src/audio_file_writer_factory.h"
   "src/audio_mixer.cpp"
   "src/audio_mixer.h"
   "src/audio_recorder.cpp"
   "src/audio_recorder.h"
   "src/audio_sink.h"
+  "src/audio_sink_fanout.h"
   "src/audio_source.h"
   "src/audio_timeline.cpp"
   "src/audio_timeline.h"
@@ -51,6 +55,8 @@ list(APPEND PLUGIN_SOURCES
   "src/latest_frame_slot.cpp"
   "src/latest_frame_slot.h"
   "src/media_clock.h"
+  "src/mf_audio_file_writer.cpp"
+  "src/mf_audio_file_writer.h"
   "src/mf_common.cpp"
   "src/mf_common.h"
   "src/mf_video_encoder.cpp"
@@ -78,6 +84,8 @@ list(APPEND PLUGIN_SOURCES
   "src/video_encoder.h"
   "src/video_processor_scaler.cpp"
   "src/video_processor_scaler.h"
+  "src/wav_file_writer.cpp"
+  "src/wav_file_writer.h"
   "src/wasapi_audio_device_provider.cpp"
   "src/wasapi_audio_device_provider.h"
   "src/wasapi_audio_source.cpp"
@@ -202,6 +210,7 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/acceptance_test.cpp
+  test/audio_file_writer_test.cpp
   test/audio_mixer_test.cpp
   test/audio_sync_test.cpp
   test/audio_test_utils.h

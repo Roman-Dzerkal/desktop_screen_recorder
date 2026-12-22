@@ -163,6 +163,7 @@ TEST_F(PluginTest, StartGetStateStop) {
   EXPECT_EQ(std::get<int64_t>(map.at(EncodableValue("durationMicros"))), 2'000'000);
   EXPECT_EQ(std::get<int32_t>(map.at(EncodableValue("width"))), 1920);
   EXPECT_EQ(std::get<int32_t>(map.at(EncodableValue("height"))), 1080);
+  EXPECT_TRUE(map.at(EncodableValue("audioPath")).IsNull());
   EXPECT_EQ(std::get<std::string>(Call("getState").value), "idle");
 }
 
@@ -505,21 +506,39 @@ TEST_F(PluginTest, StartRecordingPassesTheMicrophone) {
   EXPECT_TRUE(only_default.microphone->device_id.empty());
 }
 
+TEST_F(PluginTest, SeparateAudioPathIsPassedAndReturned) {
+  const std::string audio_path = WideToUtf8(L"C:\\\u0417\u0432\u0443\u043a\\a.wav");
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("audio")] = EncodableValue(EncodableMap{
+      {EncodableValue("systemAudio"), EncodableValue(true)},
+      {EncodableValue("separateAudioPath"), EncodableValue(audio_path)}});
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  ASSERT_TRUE(control_->last_options.audio.has_value());
+  EXPECT_EQ(control_->last_options.audio->separate_audio_path, Utf8ToWide(audio_path));
+
+  const Reply stop = Call("stopRecording");
+  ASSERT_TRUE(stop.success) << stop.error_code;
+  const auto& map = std::get<EncodableMap>(stop.value);
+  EXPECT_EQ(std::get<std::string>(map.at(EncodableValue("audioPath"))), audio_path);
+}
+
 TEST_F(PluginTest, InvalidAudioOptionsAreRejected) {
   auto start_with = [this](EncodableMap audio) {
     auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
     args[EncodableValue("audio")] = EncodableValue(std::move(audio));
     return Call("startRecording", EncodableValue(args)).error_code;
   };
-  // TODO(0.4.0): separate file in the next stage.
   EXPECT_EQ(start_with({{EncodableValue("microphone"),
                          EncodableValue(EncodableMap{{EncodableValue("deviceId"), EncodableValue("")}})}}),
             "audioDeviceNotFound");
   EXPECT_EQ(start_with({{EncodableValue("microphone"), EncodableValue("mic")}}),
             "audioDeviceNotFound");
   EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(true)},
-                        {EncodableValue("separateAudioPath"), EncodableValue("a.wav")}}),
-            "audioUnavailable");
+                        {EncodableValue("separateAudioPath"), EncodableValue("")}}),
+            "invalidOutputPath");
+  EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(true)},
+                        {EncodableValue("separateAudioPath"), EncodableValue(5)}}),
+            "invalidOutputPath");
   EXPECT_EQ(start_with({{EncodableValue("systemAudio"), EncodableValue(false)}}),
             "audioUnavailable");
   EXPECT_EQ(control_->created.load(), 0);

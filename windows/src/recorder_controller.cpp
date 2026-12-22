@@ -106,6 +106,10 @@ void RecorderController::Start(RecordingOptions options, StartCallback done) {
           [this, generation] { OnSourceClosed(generation); });
       session_ = std::move(session);
       output_path_ = options.output_path;
+      audio_path_.reset();
+      if (options.audio && !options.audio->separate_audio_path.empty()) {
+        audio_path_ = options.audio->separate_audio_path;
+      }
     } catch (...) {
       error = ErrorFromCurrentException(ErrorCode::kCaptureUnavailable);
     }
@@ -167,7 +171,7 @@ std::variant<RecordingResult, RecorderError> RecorderController::FinishSession(
   try {
     const RecordingSummary summary = session_->Stop();
     outcome = RecordingResult{output_path_, summary.width, summary.height,
-                              summary.duration_hns, reason};
+                              summary.duration_hns, reason, audio_path_};
   } catch (...) {
     outcome = ErrorFromCurrentException(ErrorCode::kFinalizationFailed);
   }

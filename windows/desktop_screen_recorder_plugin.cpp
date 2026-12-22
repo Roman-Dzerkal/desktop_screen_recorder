@@ -105,6 +105,9 @@ EncodableValue ResultMap(const RecordingResult& recording) {
       {EncodableValue("width"), EncodableValue(static_cast<int32_t>(recording.width))},
       {EncodableValue("height"), EncodableValue(static_cast<int32_t>(recording.height))},
       {EncodableValue("endReason"), EncodableValue(EndReasonName(recording.end_reason))},
+      {EncodableValue("audioPath"), recording.audio_path
+                                         ? EncodableValue(WideToUtf8(*recording.audio_path))
+                                         : EncodableValue()},
   });
 }
 
@@ -148,13 +151,16 @@ std::variant<std::optional<AudioCaptureOptions>, RecorderError> ParseAudio(
     return RecorderError{ErrorCode::kAudioUnavailable, "Invalid argument: audio must be a map.",
                          std::nullopt};
   }
-  // TODO(0.4.0): separateAudioPath.
-  if (const EncodableValue* path = Find(*map, "separateAudioPath"); path && !path->IsNull()) {
-    return RecorderError{ErrorCode::kAudioUnavailable,
-                         "Saving the audio track to a separate file is not supported yet.",
-                         std::nullopt};
-  }
   AudioCaptureOptions options;
+  if (const EncodableValue* path = Find(*map, "separateAudioPath"); path && !path->IsNull()) {
+    const auto* text = std::get_if<std::string>(path);
+    if (!text || text->empty()) {
+      return RecorderError{ErrorCode::kInvalidOutputPath,
+                           "Invalid argument: separateAudioPath must be a non-empty string or null.",
+                           std::nullopt};
+    }
+    options.separate_audio_path = Utf8ToWide(*text);
+  }
   options.system_audio = AsBool(Find(*map, "systemAudio"), false);
   if (const EncodableValue* microphone = Find(*map, "microphone");
       microphone && !microphone->IsNull()) {

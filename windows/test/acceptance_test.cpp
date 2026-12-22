@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <future>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <tuple>
@@ -183,8 +184,10 @@ struct StressUsage {
 };
 
 // Records 200 times in a row (100 ms each) and samples handles and memory.
+// |before_each| may change the audio options before every recording.
 StressUsage RunStress(bool hardware, VideoResolution resolution = VideoResolution::kOriginal,
-                      std::optional<AudioCaptureOptions> audio = std::nullopt) {
+                      std::optional<AudioCaptureOptions> audio = std::nullopt,
+                      std::function<void(AudioCaptureOptions*)> before_each = nullptr) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   TempFile file(L"stress.mp4");
   auto controller = MakeController();
@@ -195,6 +198,7 @@ StressUsage RunStress(bool hardware, VideoResolution resolution = VideoResolutio
 
   StressUsage usage;
   auto record = [&] {
+    if (before_each && options.audio) before_each(&*options.audio);
     auto outcome = RecordWithController(*controller, options, 100ms);
     if (auto error = std::get_if<RecorderError>(&outcome)) {
       ADD_FAILURE() << error->message;
@@ -266,6 +270,21 @@ TEST(AcceptanceStressTest, DISABLED_MicrophoneRecordingsDoNotLeak) {
   if (WasapiAudioDeviceProvider().List().empty()) GTEST_SKIP() << "No microphone.";
   const StressUsage usage = RunStress(/*hardware=*/false, VideoResolution::kOriginal,
                                       AudioCaptureOptions{true, MicrophoneOptions{}});
+  EXPECT_LE(usage.after.handles, usage.before.handles + 50);
+  EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
+}
+
+// System audio also written to a separate file: an .m4a (Media Foundation
+// Sink Writer) for even recordings and a .wav for odd ones.
+TEST(AcceptanceStressTest, DISABLED_SeparateAudioRecordingsDoNotLeak) {
+  TempFile m4a(L"stress_audio.m4a");
+  TempFile wav(L"stress_audio.wav");
+  int recording = 0;
+  const StressUsage usage = RunStress(
+      /*hardware=*/false, VideoResolution::kOriginal, AudioCaptureOptions{true},
+      [&](AudioCaptureOptions* audio) {
+        audio->separate_audio_path = (recording++ % 2 == 0) ? m4a.path() : wav.path();
+      });
   EXPECT_LE(usage.after.handles, usage.before.handles + 50);
   EXPECT_LT(usage.second_half_mb - usage.first_half_mb, 100.0);
 }

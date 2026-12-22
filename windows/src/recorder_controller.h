@@ -33,6 +33,7 @@ struct RecordingResult {
   uint32_t height;
   int64_t duration_hns;
   EndReason end_reason = EndReason::kStopRequested;
+  std::optional<std::wstring> audio_path;  // The separate audio file, if any.
 };
 
 // Owns the recorder state machine and enforces one session at a time:
@@ -108,6 +109,7 @@ class RecorderController {
   // Touched only on the executor thread.
   std::unique_ptr<IRecordingSession> session_;
   std::wstring output_path_;
+  std::optional<std::wstring> audio_path_;
 
   SerialExecutor executor_;  // Last: destroyed first, joining its thread.
 };
