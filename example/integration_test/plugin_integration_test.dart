@@ -195,10 +195,47 @@ void main() {
     await expectLater(
       recorder.startRecording(RecordingOptions(
         outputPath: path,
-        audio: const AudioOptions(microphone: MicrophoneSource.defaultDevice()),
+        audio: AudioOptions(systemAudio: true, separateAudioPath: '${directory.path}\\a.wav'),
       )),
       throwsA(isA<RecorderException>()
           .having((e) => e.code, 'code', RecorderErrorCode.audioUnavailable)),
+    );
+  });
+
+  testWidgets('lists microphones and records one mixed with the system audio',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final devices = await recorder.getAudioDevices();
+    expect(devices.where((d) => d.isDefault).length, lessThanOrEqualTo(1));
+    final path = '${directory.path}\\mic.mp4';
+    if (devices.isEmpty) {
+      await expectLater(
+        recorder.startRecording(RecordingOptions(
+          outputPath: path,
+          audio: const AudioOptions(microphone: MicrophoneSource.defaultDevice()),
+        )),
+        throwsA(isA<RecorderException>()
+            .having((e) => e.code, 'code', RecorderErrorCode.audioDeviceNotFound)),
+      );
+      return;
+    }
+    expect(devices.first.id, isNotEmpty);
+    await recorder.startRecording(RecordingOptions(
+      outputPath: path,
+      audio: AudioOptions(systemAudio: true, microphone: MicrophoneSource.device(devices.last.id)),
+    ));
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final result = await recorder.stopRecording();
+    expect(result.duration.inMilliseconds, closeTo(1000, 300));
+    expect(File(path).lengthSync(), greaterThan(0));
+
+    await expectLater(
+      recorder.startRecording(RecordingOptions(
+        outputPath: path,
+        audio: const AudioOptions(microphone: MicrophoneSource.device('no-such-device')),
+      )),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.audioDeviceNotFound)),
     );
   });
 
