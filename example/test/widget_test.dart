@@ -21,6 +21,7 @@ class FakeRecorderPlatform
   final _finished = StreamController<RecordingResult>.broadcast();
   RecordingState _state = RecordingState.idle;
   RecordingOptions? started;
+  ScreenshotOptions? screenshot;
 
   void _set(RecordingState state) {
     _state = state;
@@ -84,12 +85,22 @@ class FakeRecorderPlatform
   @override
   Future<RecordingResult> stopRecording() async {
     _set(RecordingState.idle);
-    _finished.add(_result);
-    return _result;
+    final result = RecordingResult(
+      path: _result.path,
+      duration: _result.duration,
+      width: _result.width,
+      height: _result.height,
+      audioPath: started?.audio?.separateAudioPath,
+    );
+    _finished.add(result);
+    return result;
   }
 
   @override
-  Future<List<AudioDevice>> getAudioDevices() async => const [];
+  Future<List<AudioDevice>> getAudioDevices() async => const [
+        AudioDevice(id: '{mic-1}', name: 'Headset', isDefault: true),
+        AudioDevice(id: '{mic-2}', name: 'Webcam', isDefault: false),
+      ];
 
   @override
   Future<void> pauseRecording() async => _set(RecordingState.paused);
@@ -98,8 +109,15 @@ class FakeRecorderPlatform
   Future<void> resumeRecording() async => _set(RecordingState.recording);
 
   @override
-  Future<Screenshot> takeScreenshot(ScreenshotOptions options) async =>
-      const Screenshot(path: null, width: 1920, height: 1080);
+  Future<Screenshot> takeScreenshot(ScreenshotOptions options) async {
+    screenshot = options;
+    final destination = options.destination;
+    return Screenshot(
+      path: destination is FileDestination ? destination.path : null,
+      width: 1920,
+      height: 1080,
+    );
+  }
 }
 
 Future<FakeRecorderPlatform> _pumpApp(WidgetTester tester) async {
@@ -168,5 +186,70 @@ void main() {
     await tester.pumpAndSettle();
     await _tapKey(tester, 'start');
     expect(platform.started!.source, const RegionSource(x: 100, y: 0, width: 640, height: 480));
+  });
+
+  testWidgets('records system audio and a microphone with a separate file', (tester) async {
+    final platform = await _pumpApp(tester);
+
+    await _tapKey(tester, 'systemAudio');
+    await _tapKey(tester, 'microphone');
+    await _tapKey(tester, 'microphoneDevice');
+    await tester.tap(find.text('Webcam').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('.wav'));
+    await tester.tap(find.text('.wav'));
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'start');
+
+    final audio = platform.started!.audio!;
+    expect(audio.systemAudio, isTrue);
+    expect(audio.microphone, const MicrophoneSource.device('{mic-2}'));
+    final video = platform.started!.outputPath;
+    expect(audio.separateAudioPath, '${video.substring(0, video.length - 4)}.wav');
+
+    await _tapKey(tester, 'stop');
+    expect(find.byKey(const Key('audioResult')), findsOneWidget);
+  });
+
+  testWidgets('records no audio by default', (tester) async {
+    final platform = await _pumpApp(tester);
+    await _tapKey(tester, 'start');
+    expect(platform.started!.audio, isNull);
+  });
+
+  testWidgets('pauses, resumes and stops while paused', (tester) async {
+    await _pumpApp(tester);
+    final pause = find.byKey(const Key('pause'));
+    expect(tester.widget<OutlinedButton>(pause).onPressed, isNull);
+
+    await _tapKey(tester, 'start');
+    await _tapKey(tester, 'pause');
+    expect(find.text('State: paused'), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    await _tapKey(tester, 'pause');
+    expect(find.text('State: recording'), findsOneWidget);
+    await _tapKey(tester, 'pause');
+    await _tapKey(tester, 'stop');
+    expect(find.text('State: idle'), findsOneWidget);
+  });
+
+  testWidgets('takes screenshots to a file and to the clipboard', (tester) async {
+    final platform = await _pumpApp(tester);
+
+    await tester.ensureVisible(find.text('JPEG'));
+    await tester.tap(find.text('JPEG'));
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'takeScreenshot');
+    expect(platform.screenshot!.format, ImageFormat.jpeg);
+    expect(platform.screenshot!.source, const MonitorSource());
+    final destination = platform.screenshot!.destination as FileDestination;
+    expect(destination.path, endsWith('.jpg'));
+    expect(find.textContaining('Screenshot saved:'), findsOneWidget);
+
+    await tester.tap(find.text('Clipboard'));
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'takeScreenshot');
+    expect(platform.screenshot!.destination, const ScreenshotDestination.clipboard());
+    expect(find.textContaining('copied to the clipboard'), findsOneWidget);
   });
 }
