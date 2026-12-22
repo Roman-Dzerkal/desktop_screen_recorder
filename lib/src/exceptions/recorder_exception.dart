@@ -58,6 +58,10 @@ enum RecorderErrorCode {
   /// The image format, its quality or the file extension is invalid.
   invalidImageFormat,
 
+  /// The user closed the dialog of the system without choosing what to
+  /// record. Not a failure: the recorder is idle again.
+  selectionCancelled,
+
   /// A code not known to this version of the plugin.
   unknown;
 

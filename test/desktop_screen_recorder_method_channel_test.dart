@@ -81,6 +81,24 @@ void main() {
     });
   });
 
+  test('getCapabilities parses the map; an absent key means false', () async {
+    mockHandler((_) async => {'regions': true, 'systemPicker': true, 'windows': false});
+    final capabilities = await platform.getCapabilities();
+    expect(calls.single.method, 'getCapabilities');
+    expect(capabilities, const RecorderCapabilities(regions: true, systemPicker: true));
+    expect('$capabilities', 'RecorderCapabilities(regions, systemPicker)');
+  });
+
+  test('a cancelled system dialog maps to selectionCancelled', () async {
+    mockHandler((_) async => throw PlatformException(code: 'selectionCancelled'));
+    await expectLater(
+      platform.startRecording(
+          const RecordingOptions(outputPath: 'a.mp4', source: SystemPickerSource())),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.selectionCancelled)),
+    );
+  });
+
   test('getWindows parses the window list', () async {
     mockHandler((_) async => [
           {

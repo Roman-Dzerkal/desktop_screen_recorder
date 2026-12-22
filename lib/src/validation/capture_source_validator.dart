@@ -26,6 +26,8 @@ void validateCaptureSource(CaptureSource source) {
           'negative and the size must be at least 2x2 pixels.',
         );
       }
+    case SystemPickerSource():
+      break; // Nothing to check.
   }
 }
 

@@ -1,4 +1,5 @@
-/// What a recording captures: a monitor, a window or a region of a monitor.
+/// What a recording captures: a monitor, a window, a region of a monitor, or
+/// what the user chooses in the dialog of the system.
 ///
 /// Pass one as `RecordingOptions.source`.
 sealed class CaptureSource {
@@ -9,6 +10,10 @@ sealed class CaptureSource {
 }
 
 /// A whole monitor.
+///
+/// In a Wayland session on Linux an app cannot choose the monitor:
+/// `MonitorSource()` lets the user choose it in the dialog of the system, and a
+/// [monitorId] fails with `RecorderErrorCode.unsupportedPlatform`.
 final class MonitorSource extends CaptureSource {
   /// `Monitor.id` of the display to record, or `null` for the primary
   /// monitor.
@@ -34,6 +39,8 @@ final class MonitorSource extends CaptureSource {
 /// The video keeps the size the window had when recording started; if the
 /// window is resized, its content is scaled to fit, with black bars. When the
 /// window is closed, the recording finishes and the file is kept.
+///
+/// Not available in a Wayland session on Linux; use [SystemPickerSource] there.
 final class WindowSource extends CaptureSource {
   /// `DesktopWindow.id` of the window to record.
   final int windowId;
@@ -57,6 +64,10 @@ final class WindowSource extends CaptureSource {
 ///
 /// [x] and [y] are relative to the monitor's top-left corner, and all values
 /// are in physical pixels. The rectangle must lie inside the monitor.
+///
+/// In a Wayland session on Linux the user chooses the monitor in the dialog of
+/// the system, and a [monitorId] fails with
+/// `RecorderErrorCode.unsupportedPlatform`.
 final class RegionSource extends CaptureSource {
   /// `Monitor.id` of the display, or `null` for the primary monitor.
   final String? monitorId;
@@ -105,4 +116,39 @@ final class RegionSource extends CaptureSource {
 
   @override
   String toString() => 'RegionSource(${monitorId ?? 'primary'}, ${width}x$height at ($x, $y))';
+}
+
+/// A monitor or a window that the user chooses in the dialog of the system.
+///
+/// Available where `RecorderCapabilities.systemPicker` is `true`: in a Wayland
+/// session on Linux, where it is the only way to record a window. Elsewhere it
+/// fails with `RecorderErrorCode.unsupportedPlatform`.
+///
+/// `startRecording` completes after the user has chosen; until then the state
+/// is `RecordingState.starting`. If the user closes the dialog, it fails with
+/// `RecorderErrorCode.selectionCancelled`.
+final class SystemPickerSource extends CaptureSource {
+  /// Whether to record what the user chose the last time, without asking
+  /// again.
+  ///
+  /// The choice is remembered on this computer, also after the app is closed.
+  /// The dialog still appears the first time and when the choice is not
+  /// available anymore, e.g. because the window was closed. Choices made with
+  /// `false` are not remembered.
+  final bool reuseSelection;
+
+  const SystemPickerSource({this.reuseSelection = false});
+
+  @override
+  Map<String, Object?> toMap() => {'type': 'systemPicker', 'reuseSelection': reuseSelection};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SystemPickerSource && other.reuseSelection == reuseSelection;
+
+  @override
+  int get hashCode => Object.hash(SystemPickerSource, reuseSelection);
+
+  @override
+  String toString() => 'SystemPickerSource(${reuseSelection ? 'reuse selection' : 'ask'})';
 }

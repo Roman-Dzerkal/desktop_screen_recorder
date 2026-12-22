@@ -30,7 +30,8 @@ class RecordingOptions {
   /// Whether Windows draws the yellow capture border around the recorded
   /// display or window.
   ///
-  /// Only Windows 11 can hide the border; elsewhere `false` is ignored.
+  /// Only Windows 11 can hide the border; elsewhere `false` is ignored. Linux
+  /// never draws one.
   final bool showBorder;
 
   /// Quality preset that determines the bitrate.
