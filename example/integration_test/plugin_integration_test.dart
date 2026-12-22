@@ -96,6 +96,24 @@ void main() {
     }
   });
 
+  testWidgets('scales the video down to the resolution limit',
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+    final recorder = DesktopScreenRecorder();
+    final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
+    final path = '${directory.path}\\p720.mp4';
+    await recorder
+        .startRecording(RecordingOptions(outputPath: path, resolution: VideoResolution.p720));
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final result = await recorder.stopRecording();
+    final longSide = primary.width > primary.height ? primary.width : primary.height;
+    if (longSide > 1280) {
+      expect(result.width > result.height ? result.width : result.height, 1280);
+    }
+    expect(result.width, lessThanOrEqualTo(primary.width));
+    expect(result.endReason, RecordingEndReason.stopRequested);
+    expect(File(path).lengthSync(), greaterThan(0));
+  });
+
   testWidgets('records with the hardware encoder allowed',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();

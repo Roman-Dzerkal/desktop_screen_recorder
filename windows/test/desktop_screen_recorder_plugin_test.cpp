@@ -200,6 +200,32 @@ TEST_F(PluginTest, StartRecordingPassesQuality) {
   EXPECT_EQ(control_->last_options.quality, VideoQuality::kMedium) << "Absent means medium";
 }
 
+TEST_F(PluginTest, StartRecordingPassesResolution) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  const std::pair<const char*, VideoResolution> cases[] = {
+      {"p720", VideoResolution::kP720},
+      {"p1080", VideoResolution::kP1080},
+      {"p1440", VideoResolution::kP1440},
+      {"p2160", VideoResolution::kP2160},
+      {"original", VideoResolution::kOriginal},
+      {"p4320", VideoResolution::kOriginal},  // Unknown names keep the size.
+  };
+  for (const auto& [name, resolution] : cases) {
+    SCOPED_TRACE(name);
+    args[EncodableValue("resolution")] = EncodableValue(name);
+    control_->last_options.resolution = VideoResolution::kP1080;
+    if (resolution == VideoResolution::kP1080) control_->last_options.resolution = {};
+    ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+    EXPECT_EQ(control_->last_options.resolution, resolution);
+    ASSERT_TRUE(Call("stopRecording").success);
+  }
+
+  args.erase(EncodableValue("resolution"));
+  control_->last_options.resolution = VideoResolution::kP720;
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  EXPECT_EQ(control_->last_options.resolution, VideoResolution::kOriginal) << "Absent means original";
+}
+
 TEST_F(PluginTest, StartRecordingPassesHardwareEncoderFlag) {
   auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
   ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
