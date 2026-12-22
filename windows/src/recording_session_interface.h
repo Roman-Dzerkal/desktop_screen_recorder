@@ -6,6 +6,7 @@
 #include <string>
 
 #include "bitrate_policy.h"
+#include "resolution_policy.h"
 #include "recorder_error.h"
 
 namespace desktop_screen_recorder {
@@ -21,6 +22,8 @@ struct RecordingOptions {
   bool show_border = true;  // Hiding it is best effort (Windows 11+).
   // Used by the session to pick the encoder bitrate.
   VideoQuality quality = VideoQuality::kMedium;
+  // Used by the session factory: upper limit for the video size.
+  VideoResolution resolution = VideoResolution::kOriginal;
   // Used by the session factory: try a hardware H.264 encoder before the
   // software one. Off by default because some GPU drivers leak OS handles on
   // every recording.

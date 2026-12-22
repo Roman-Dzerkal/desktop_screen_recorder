@@ -194,6 +194,13 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   const VideoQuality quality = quality_name
                                    ? ParseVideoQuality(*quality_name).value_or(VideoQuality::kMedium)
                                    : VideoQuality::kMedium;
+  // Absent or unknown means the original size.
+  const EncodableValue* resolution_value = Find(*map, "resolution");
+  const auto* resolution_name =
+      resolution_value ? std::get_if<std::string>(resolution_value) : nullptr;
+  const VideoResolution resolution =
+      resolution_name ? ParseVideoResolution(*resolution_name).value_or(VideoResolution::kOriginal)
+                      : VideoResolution::kOriginal;
   const std::variant<std::wstring, RecorderError> monitor_id = ParseSource(Find(*map, "source"));
   if (const auto* error = std::get_if<RecorderError>(&monitor_id)) {
     result->Error(ErrorCodeName(error->code), error->message);
@@ -203,7 +210,7 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   controller_->Start(
       {Utf8ToWide(*path), static_cast<uint32_t>(*fps), std::get<std::wstring>(monitor_id),
        AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true),
-       quality, AsBool(Find(*map, "hardwareEncoder"), false)},
+       quality, resolution, AsBool(Find(*map, "hardwareEncoder"), false)},
       [this, result](std::optional<RecorderError> error) {
         dispatcher_->Post([result, error = std::move(error)] {
           if (error) {

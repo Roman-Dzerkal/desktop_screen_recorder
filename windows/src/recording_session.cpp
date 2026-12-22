@@ -14,10 +14,17 @@ constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
 
 RecordingSession::RecordingSession(std::unique_ptr<ICaptureSource> capture,
                                    std::unique_ptr<IVideoEncoder> encoder,
-                                   winrt::com_ptr<ID3D11Device> device)
+                                   winrt::com_ptr<ID3D11Device> device,
+                                   std::unique_ptr<IFrameProcessor> processor)
     : capture_(std::move(capture)),
       encoder_(std::move(encoder)),
-      device_(std::move(device)) {}
+      processor_(std::move(processor)),
+      device_(std::move(device)) {
+  if (!processor_) {
+    processor_ = std::make_unique<PassthroughProcessor>(
+        VideoSize{capture_->width(), capture_->height()});
+  }
+}
 
 RecordingSession::~RecordingSession() { Halt(); }
 
@@ -27,9 +34,10 @@ void RecordingSession::Start(const RecordingOptions& options,
   on_error_ = std::move(on_error);
   slot_ = std::make_unique<LatestFrameSlot>(device_, capture_->width(),
                                             capture_->height());
+  const VideoSize output = processor_->output_size();
   video_size_ = encoder_->Open(
-      {options.output_path, capture_->width(), capture_->height(), fps_,
-       BitrateFor(options.quality, capture_->width(), capture_->height(), fps_)});
+      {options.output_path, output.width, output.height, fps_,
+       BitrateFor(options.quality, output.width, output.height, fps_)});
 
   capture_->Start([this](const CapturedFrame& frame) { slot_->Put(frame); },
                   [this](const RecorderError& error) { Fail(error); });
@@ -121,7 +129,8 @@ void RecordingSession::Run() {
     try {
       // Never null here: Start() waits for the first frame.
       if (ID3D11Texture2D* frame = slot_->Snapshot()) {
-        encoder_->WriteFrame(frame, TimestampHns(index),
+        encoder_->WriteFrame(
+            processor_->Process(frame, {capture_->width(), capture_->height()}), TimestampHns(index),
                              TimestampHns(index + 1) - TimestampHns(index));
       }
     } catch (const RecorderErrorException& e) {

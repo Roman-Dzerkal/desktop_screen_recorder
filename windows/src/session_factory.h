@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 
+#include "frame_processor.h"
 #include "monitor_provider.h"
 #include "recording_session_interface.h"
 
@@ -38,6 +39,10 @@ class MonitorSessionFactory {
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem item;
   };
 
+  // Scales the capture down to |options.resolution|, or passes it through.
+  static std::unique_ptr<IFrameProcessor> CreateProcessor(winrt::com_ptr<ID3D11Device> device,
+                                                          VideoSize capture,
+                                                          const RecordingOptions& options);
   winrt::com_ptr<ID3D11Device> Device();
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem Item(const MonitorInfo& monitor);
 
