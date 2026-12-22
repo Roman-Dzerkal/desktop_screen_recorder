@@ -240,6 +240,7 @@ add_executable(${TEST_RUNNER}
   test/wasapi_audio_source_test.cpp
   test/wgc_capture_test.cpp
   test/window_capture_test.cpp
+  test/zero_copy_spike_test.cpp
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
