@@ -1,3 +1,30 @@
+## 0.5.0
+
+Faster, leak-free recording on Windows: lower CPU use with both encoders and a GPU-only hardware path.
+
+**Performance** (1080p, 60 FPS, 15 s recordings on an RTX 3050 laptop; CPU as % of one core)
+
+| | 0.4.0 | 0.5.0 |
+|---|---|---|
+| Software encoder | ~116% | ~91% |
+| Software encoder, scaled to 720p | ~67% | ~53% |
+| Hardware encoder (`hardwareEncoder: true`) | ~40% | ~7% |
+| Memory while recording, hardware encoder | ~190 MB | ~160 MB |
+| OS handles leaked by 200 hardware recordings | ~1900 | none |
+
+* Frames are converted to NV12 (BT.709) on the GPU, so less data is read back for the software encoder. Colors through encoding and decoding stay within 2/255.
+* With `hardwareEncoder: true`, frames stay on the GPU from capture to the H.264 encoder (zero copy). This also fixes the leak of about five OS handles per recording with the NVIDIA hardware encoder.
+* The hardware path is tested on NVIDIA only. AMD and Intel encoders are used through the same Media Foundation interface; if one cannot be used, the recording falls back to the software encoder.
+* `hardwareEncoder` stays `false` by default.
+
+**API**
+
+* `RecordingResult.encoder` (`VideoEncoderInfo`: `isHardware`, `name`) tells which H.264 encoder a recording really used, e.g. hardware `NVIDIA H.264 Encoder MFT` or software `H264 Encoder MFT`. It is also sent with `finishedRecordings`. No changes are required when upgrading.
+
+**Other changes**
+
+* Example app: shows the encoder each recording used.
+
 ## 0.4.0
 
 Audio, pause and resume, and screenshots on Windows.

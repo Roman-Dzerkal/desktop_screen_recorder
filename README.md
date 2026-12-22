@@ -31,7 +31,7 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 **Built on Windows Graphics Capture, Direct3D 11, and Media Foundation.** No FFmpeg executable or bundled encoder binaries required.
 
 > [!IMPORTANT]
-> **v0.4.0 supports Windows only.** macOS and Linux implementations are planned, not available.
+> **v0.5.0 supports Windows only.** macOS and Linux implementations are planned, not available.
 
 ## Contents
 
@@ -138,7 +138,7 @@ Future<void> recordScreen() async {
 
 > `outputPath` must point to a writable destination. The example above assumes `C:\Videos` already exists. In a real application, choose an appropriate output directory.
 
-`stopRecording()` returns after the MP4 has been finalized, with the file path, duration, and dimensions.
+`stopRecording()` returns after the MP4 has been finalized, with the file path, duration, dimensions, and the H.264 encoder that was used (`result.encoder`).
 
 **Upgrading from v0.1.0?** The recording API now accepts a `RecordingOptions` object:
 
@@ -164,6 +164,8 @@ RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
 
 **Upgrading from v0.3.0?** No changes are required. `RecordingState` has a new value, `paused`: an exhaustive `switch` over it needs a new case.
 
+**Upgrading from v0.4.0?** No changes are required. `RecordingResult` has a new field, `encoder`.
+
 ---
 
 ## Recording Options
@@ -177,7 +179,7 @@ RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
 | `resolution` | Maximum video size | `VideoResolution.original` (default), `.p720`, `.p1080`, `.p1440`, `.p2160`; keeps aspect ratio, never upscales |
 | `showCursor` | Include mouse pointer | `true` / `false`; Windows 10 2004+ |
 | `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11 |
-| `hardwareEncoder` | Request hardware H.264 | `false` by default; falls back to software |
+| `hardwareEncoder` | Request hardware H.264 | `false` by default; uses the GPU's H.264 encoder, falls back to software; `RecordingResult.encoder` tells which was used |
 | `audio` | Audio track | `null` (default: no audio) or `AudioOptions(systemAudio:, microphone:, separateAudioPath:)` |
 
 At **1080p / 30 FPS**, the current quality presets target approximately **5 / 9 / 16 Mbit/s** (low / medium / high). Actual file sizes depend on content and recording duration.
@@ -299,7 +301,14 @@ flowchart LR
 
 The Windows backend captures a monitor or a window, crops and scales frames on the GPU with the Direct3D 11 video processor when needed, and writes H.264 video using Media Foundation. Audio is captured with WASAPI (loopback for system audio), aligned to the video timeline, mixed and encoded to AAC. Screenshots are encoded with WIC (PNG, JPEG) and libwebp (WebP).
 
-The current implementation copies frames through system memory before encoding; a zero-copy GPU path remains a future optimization.
+Frames are converted to NV12 on the GPU. The software encoder reads them back to system memory; with `hardwareEncoder: true` they stay on the GPU all the way to the hardware H.264 encoder (zero copy).
+
+CPU use at 1080p, 60 FPS (15 s recordings on an RTX 3050 laptop, % of one core):
+
+| Encoder | 15 FPS | 30 FPS | 60 FPS | 60 FPS scaled to 720p |
+|---|---|---|---|---|
+| Software (default) | ~32% | ~52% | ~91% | ~53% |
+| Hardware (`hardwareEncoder: true`) | ~4% | ~6% | ~7% | — |
 
 ---
 
@@ -316,7 +325,7 @@ This is an early-stage native recording library. Please review these constraints
 - **Output resolution:** the source size, or smaller with `resolution` (odd dimensions are rounded down to even). A window's video size is fixed when recording starts.
 - **Windows feature differences:** cursor control requires Windows 10 version 2004+; hiding the capture border requires Windows 11. Older systems ignore unsupported options.
 - **Software encoding is the default.** CPU consumption increases with frame rate, resolution, and screen activity.
-- **Hardware encoding caveat:** testing identified an NVIDIA driver-related leak of approximately five OS handles per recording when hardware encoding is enabled. Avoid repeated, unattended recording sessions with this option until the issue is resolved.
+- **Hardware encoding is tested on NVIDIA only.** AMD and Intel encoders are used through the same Media Foundation interface and should work; if one cannot be used, the recording falls back to the software encoder (check `RecordingResult.encoder`).
 - **Bitrate is an average**, not a strict per-second limit; very short clips may be larger than expected.
 - **Each new window costs about one OS handle** for the life of the process (a Windows Graphics Capture limitation). Recording the same window again costs nothing.
 - **A minimized window** produces no new frames; the video repeats its last frame until it is restored.
@@ -339,7 +348,7 @@ The recorder maintains a constant output frame rate by repeating the last frame 
 | Pause and resume | ✅ |
 | Screenshots (PNG, JPEG, WebP, clipboard) | ✅ |
 | Output resolution controls | ✅ |
-| Zero-copy GPU encoding | Planned |
+| Zero-copy GPU encoding | ✅ |
 | macOS and Linux backends | Planned |
 
 The roadmap is directional and may change as the project evolves.
