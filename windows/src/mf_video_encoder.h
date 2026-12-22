@@ -50,7 +50,6 @@ class MfVideoEncoder final : public IVideoEncoder, public IAudioSink {
   HRESULT CreateWriter(const std::wstring& path, bool hardware);
   // Inspects the encoder MFT that |writer_| uses.
   bool UsesHardwareEncoder() const;
-  HRESULT AddAudioStream(IMFSinkWriter* writer);
   HRESULT EnsureDeviceManager();
   void EnsureStagingTexture();
 

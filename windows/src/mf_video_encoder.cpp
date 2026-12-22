@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <string>
 
+#include "mf_common.h"
 #include "recorder_error.h"
 
 namespace desktop_screen_recorder {
@@ -19,41 +20,6 @@ namespace {
 
 // H.264 needs even dimensions.
 uint32_t EvenFloor(uint32_t value) { return value & ~1u; }
-
-std::string Describe(const char* what, HRESULT hr) {
-  char code[16];
-  std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(hr));
-  return std::string(what) + " (HRESULT " + code + ").";
-}
-
-void Check(HRESULT hr, ErrorCode code, const char* what) {
-  if (FAILED(hr)) throw RecorderErrorException(code, Describe(what, hr), hr);
-}
-
-ErrorCode OpenErrorCode(HRESULT hr) {
-  switch (hr) {
-    case E_ACCESSDENIED:
-    case HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION):
-    case HRESULT_FROM_WIN32(ERROR_WRITE_PROTECT):
-      return ErrorCode::kFileAccessDenied;
-    case HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND):
-    case HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND):
-    case HRESULT_FROM_WIN32(ERROR_INVALID_NAME):
-    case HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME):
-    case HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE):
-      return ErrorCode::kInvalidOutputPath;
-    default:
-      return ErrorCode::kEncoderUnavailable;
-  }
-}
-
-// Starts Media Foundation once for the whole process and never shuts it
-// down: the Sink Writer releases its internals asynchronously after
-// Finalize(), and an MFShutdown() per recording leaked ~24 handles each time.
-void EnsureMediaFoundationStarted() {
-  static const HRESULT result = MFStartup(MF_VERSION, MFSTARTUP_LITE);
-  Check(result, ErrorCode::kEncoderUnavailable, "Failed to start Media Foundation");
-}
 
 // Sets the attributes shared by the input and output media types.
 HRESULT SetVideoFormat(IMFMediaType* type, const GUID& subtype, uint32_t width,
@@ -97,13 +63,13 @@ VideoSize MfVideoEncoder::Open(const VideoEncoderConfig& config) {
 
   HRESULT hr = CreateWriter(config.output_path, allow_hardware_);
   if (allow_hardware_ && FAILED(hr) &&
-      OpenErrorCode(hr) == ErrorCode::kEncoderUnavailable) {
+      FileOpenErrorCode(hr, ErrorCode::kEncoderUnavailable) == ErrorCode::kEncoderUnavailable) {
     hr = CreateWriter(config.output_path, /*hardware=*/false);
   }
   if (FAILED(hr)) {
     DeleteFileW(config.output_path.c_str());  // Remove a half-created file.
     throw RecorderErrorException(
-        OpenErrorCode(hr), Describe("Failed to create the H.264/MP4 writer", hr),
+        FileOpenErrorCode(hr, ErrorCode::kEncoderUnavailable), DescribeHresult("Failed to create the H.264/MP4 writer", hr),
         hr);
   }
   is_hardware_ = allow_hardware_ && UsesHardwareEncoder();
@@ -184,39 +150,10 @@ HRESULT MfVideoEncoder::CreateWriter(const std::wstring& path, bool hardware) {
   if (SUCCEEDED(hr)) {
     hr = writer->SetInputMediaType(stream_index_, input.get(), nullptr);
   }
-  if (SUCCEEDED(hr) && audio_) hr = AddAudioStream(writer.get());
+  if (SUCCEEDED(hr) && audio_) hr = AddAacStream(writer.get(), *audio_, &audio_stream_index_);
   if (SUCCEEDED(hr)) hr = writer->BeginWriting();
 
   if (SUCCEEDED(hr)) writer_ = std::move(writer);
-  return hr;
-}
-
-HRESULT MfVideoEncoder::AddAudioStream(IMFSinkWriter* writer) {
-  const AudioStreamConfig& audio = *audio_;
-  winrt::com_ptr<IMFMediaType> output;
-  HRESULT hr = MFCreateMediaType(output.put());
-  if (SUCCEEDED(hr)) hr = output->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-  if (SUCCEEDED(hr)) hr = output->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
-  if (SUCCEEDED(hr)) hr = output->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-  if (SUCCEEDED(hr)) hr = output->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, audio.sample_rate);
-  if (SUCCEEDED(hr)) hr = output->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, audio.channels);
-  if (SUCCEEDED(hr)) hr = output->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, audio.bitrate / 8);
-  if (SUCCEEDED(hr)) hr = writer->AddStream(output.get(), &audio_stream_index_);
-
-  // The AAC encoder takes 16-bit PCM; WriteAudio() converts.
-  winrt::com_ptr<IMFMediaType> input;
-  if (SUCCEEDED(hr)) hr = MFCreateMediaType(input.put());
-  if (SUCCEEDED(hr)) hr = input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-  if (SUCCEEDED(hr)) hr = input->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
-  if (SUCCEEDED(hr)) hr = input->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-  if (SUCCEEDED(hr)) hr = input->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, audio.sample_rate);
-  if (SUCCEEDED(hr)) hr = input->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, audio.channels);
-  if (SUCCEEDED(hr)) hr = input->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, audio.channels * 2);
-  if (SUCCEEDED(hr)) {
-    hr = input->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
-                          audio.sample_rate * audio.channels * 2);
-  }
-  if (SUCCEEDED(hr)) hr = writer->SetInputMediaType(audio_stream_index_, input.get(), nullptr);
   return hr;
 }
 
@@ -241,7 +178,7 @@ void MfVideoEncoder::EnsureStagingTexture() {
   desc.SampleDesc.Count = 1;
   desc.Usage = D3D11_USAGE_STAGING;
   desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-  Check(device_->CreateTexture2D(&desc, nullptr, staging_.put()),
+  CheckHresult(device_->CreateTexture2D(&desc, nullptr, staging_.put()),
         ErrorCode::kRecordingFailed, "Failed to create a staging texture");
 }
 
@@ -262,11 +199,11 @@ void MfVideoEncoder::WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
   const DWORD stride = width_ * 4;
   const DWORD size = stride * height_;
   winrt::com_ptr<IMFMediaBuffer> buffer;
-  Check(MFCreateMemoryBuffer(size, buffer.put()), ErrorCode::kRecordingFailed,
+  CheckHresult(MFCreateMemoryBuffer(size, buffer.put()), ErrorCode::kRecordingFailed,
         "Failed to allocate a frame buffer");
 
   BYTE* destination = nullptr;
-  Check(buffer->Lock(&destination, nullptr, nullptr),
+  CheckHresult(buffer->Lock(&destination, nullptr, nullptr),
         ErrorCode::kRecordingFailed, "Failed to lock a frame buffer");
   D3D11_MAPPED_SUBRESOURCE mapped{};
   HRESULT hr = context_->Map(staging_.get(), 0, D3D11_MAP_READ, 0, &mapped);
@@ -277,20 +214,20 @@ void MfVideoEncoder::WriteFrame(ID3D11Texture2D* frame, int64_t timestamp_hns,
     context_->Unmap(staging_.get(), 0);
   }
   buffer->Unlock();
-  Check(hr, ErrorCode::kRecordingFailed, "Failed to read a frame from the GPU");
-  Check(buffer->SetCurrentLength(size), ErrorCode::kRecordingFailed,
+  CheckHresult(hr, ErrorCode::kRecordingFailed, "Failed to read a frame from the GPU");
+  CheckHresult(buffer->SetCurrentLength(size), ErrorCode::kRecordingFailed,
         "Failed to set the frame buffer length");
 
   winrt::com_ptr<IMFSample> sample;
-  Check(MFCreateSample(sample.put()), ErrorCode::kRecordingFailed,
+  CheckHresult(MFCreateSample(sample.put()), ErrorCode::kRecordingFailed,
         "Failed to create a sample");
-  Check(sample->AddBuffer(buffer.get()), ErrorCode::kRecordingFailed,
+  CheckHresult(sample->AddBuffer(buffer.get()), ErrorCode::kRecordingFailed,
         "Failed to add a buffer to the sample");
-  Check(sample->SetSampleTime(timestamp_hns), ErrorCode::kRecordingFailed,
+  CheckHresult(sample->SetSampleTime(timestamp_hns), ErrorCode::kRecordingFailed,
         "Failed to set the sample time");
-  Check(sample->SetSampleDuration(duration_hns), ErrorCode::kRecordingFailed,
+  CheckHresult(sample->SetSampleDuration(duration_hns), ErrorCode::kRecordingFailed,
         "Failed to set the sample duration");
-  Check(writer_->WriteSample(stream_index_, sample.get()),
+  CheckHresult(writer_->WriteSample(stream_index_, sample.get()),
         ErrorCode::kRecordingFailed, "Failed to encode a frame");
 }
 
@@ -298,34 +235,11 @@ void MfVideoEncoder::WriteAudio(const float* samples, uint32_t frames, int64_t t
   if (!writer_ || !audio_) {
     throw RecorderErrorException(ErrorCode::kRecordingFailed, "The audio track is not open.");
   }
-  const uint32_t values = frames * audio_->channels;
-  const DWORD size = values * sizeof(int16_t);
-  winrt::com_ptr<IMFMediaBuffer> buffer;
-  Check(MFCreateMemoryBuffer(size, buffer.put()), ErrorCode::kRecordingFailed,
-        "Failed to allocate an audio buffer");
-  BYTE* destination = nullptr;
-  Check(buffer->Lock(&destination, nullptr, nullptr), ErrorCode::kRecordingFailed,
-        "Failed to lock an audio buffer");
-  auto* pcm = reinterpret_cast<int16_t*>(destination);
-  for (uint32_t i = 0; i < values; ++i) {
-    const float value = std::clamp(samples[i], -1.0f, 1.0f);
-    pcm[i] = static_cast<int16_t>(value * 32767.0f);
-  }
-  buffer->Unlock();
-  Check(buffer->SetCurrentLength(size), ErrorCode::kRecordingFailed,
-        "Failed to set the audio buffer length");
-
-  winrt::com_ptr<IMFSample> sample;
-  Check(MFCreateSample(sample.put()), ErrorCode::kRecordingFailed, "Failed to create a sample");
-  Check(sample->AddBuffer(buffer.get()), ErrorCode::kRecordingFailed,
-        "Failed to add a buffer to the sample");
-  Check(sample->SetSampleTime(timestamp_hns), ErrorCode::kRecordingFailed,
-        "Failed to set the sample time");
-  Check(sample->SetSampleDuration(int64_t{frames} * 10'000'000 / audio_->sample_rate),
-        ErrorCode::kRecordingFailed, "Failed to set the sample duration");
+  const winrt::com_ptr<IMFSample> sample =
+      CreatePcm16Sample(samples, frames, timestamp_hns, *audio_);
   // The Sink Writer is thread-safe; no lock is held here, so a video write
   // that waits for the encoder cannot block the audio thread.
-  Check(writer_->WriteSample(audio_stream_index_, sample.get()), ErrorCode::kRecordingFailed,
+  CheckHresult(writer_->WriteSample(audio_stream_index_, sample.get()), ErrorCode::kRecordingFailed,
         "Failed to encode audio");
 }
 
@@ -337,7 +251,7 @@ void MfVideoEncoder::Finalize() {
   const HRESULT hr = writer_->Finalize();
   writer_ = nullptr;
   staging_ = nullptr;
-  Check(hr, ErrorCode::kFinalizationFailed, "Failed to finalize the MP4 file");
+  CheckHresult(hr, ErrorCode::kFinalizationFailed, "Failed to finalize the MP4 file");
 }
 
 }  // namespace desktop_screen_recorder

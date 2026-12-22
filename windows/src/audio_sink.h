@@ -5,6 +5,14 @@
 
 namespace desktop_screen_recorder {
 
+// An encoded audio track (AAC in an MP4 or M4A file, or PCM in a WAV file).
+// Its input is 32-bit float interleaved samples.
+struct AudioStreamConfig {
+  uint32_t sample_rate;  // 44100 or 48000.
+  uint32_t channels;     // 1 or 2.
+  uint32_t bitrate;      // AAC only: 96000, 128000, 160000 or 192000.
+};
+
 // Receives the audio track of a recording: a gapless sequence of 32-bit
 // float interleaved samples in the format the sink was opened with.
 class IAudioSink {
