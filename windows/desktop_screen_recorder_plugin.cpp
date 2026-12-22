@@ -53,23 +53,9 @@ std::optional<int64_t> AsInteger(const EncodableValue* value) {
   return std::nullopt;
 }
 
-// Decodes the `source` argument into the id of the monitor to record (empty
-// for the primary one). Absent or null means the primary monitor.
-// TODO(0.3.0): window and region sources.
-std::variant<std::wstring, RecorderError> ParseSource(const EncodableValue* value) {
-  if (!value || value->IsNull()) return std::wstring();
-  const auto* source = std::get_if<EncodableMap>(value);
-  const EncodableValue* type_value = source ? Find(*source, "type") : nullptr;
-  const auto* type = type_value ? std::get_if<std::string>(type_value) : nullptr;
-  if (!type) {
-    return RecorderError{ErrorCode::kCaptureUnavailable,
-                         "Invalid argument: source must be a map with a type.", std::nullopt};
-  }
-  if (*type != "monitor") {
-    return RecorderError{ErrorCode::kCaptureUnavailable,
-                         "Capture source \"" + *type + "\" is not supported yet.", std::nullopt};
-  }
-  const EncodableValue* id_value = Find(*source, "monitorId");
+// Decodes an optional monitor id: absent or null means the primary monitor.
+std::variant<std::wstring, RecorderError> ParseMonitorId(const EncodableMap& source) {
+  const EncodableValue* id_value = Find(source, "monitorId");
   if (!id_value || id_value->IsNull()) return std::wstring();
   const auto* id = std::get_if<std::string>(id_value);
   if (!id || id->empty()) {
@@ -78,6 +64,48 @@ std::variant<std::wstring, RecorderError> ParseSource(const EncodableValue* valu
                          std::nullopt};
   }
   return Utf8ToWide(*id);
+}
+
+std::variant<CaptureTarget, RecorderError> ParseRegion(const EncodableMap& source) {
+  auto monitor_id = ParseMonitorId(source);
+  if (auto* error = std::get_if<RecorderError>(&monitor_id)) return *error;
+  int64_t values[4];
+  const char* keys[] = {"x", "y", "width", "height"};
+  for (int i = 0; i < 4; ++i) {
+    const std::optional<int64_t> value = AsInteger(Find(source, keys[i]));
+    if (!value || *value < 0 || *value > UINT32_MAX) {
+      return RecorderError{ErrorCode::kInvalidRegion,
+                           std::string("Invalid argument: region ") + keys[i] +
+                               " must be a non-negative integer.",
+                           std::nullopt};
+    }
+    values[i] = *value;
+  }
+  return RegionTarget{std::move(std::get<std::wstring>(monitor_id)),
+                      FrameRect{static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]),
+                                static_cast<uint32_t>(values[2]),
+                                static_cast<uint32_t>(values[3])}};
+}
+
+// Decodes the `source` argument. Absent or null means the primary monitor.
+// TODO(0.3.0): window sources.
+std::variant<CaptureTarget, RecorderError> ParseSource(const EncodableValue* value) {
+  if (!value || value->IsNull()) return MonitorTarget{};
+  const auto* source = std::get_if<EncodableMap>(value);
+  const EncodableValue* type_value = source ? Find(*source, "type") : nullptr;
+  const auto* type = type_value ? std::get_if<std::string>(type_value) : nullptr;
+  if (!type) {
+    return RecorderError{ErrorCode::kCaptureUnavailable,
+                         "Invalid argument: source must be a map with a type.", std::nullopt};
+  }
+  if (*type == "monitor") {
+    auto monitor_id = ParseMonitorId(*source);
+    if (auto* error = std::get_if<RecorderError>(&monitor_id)) return *error;
+    return MonitorTarget{std::move(std::get<std::wstring>(monitor_id))};
+  }
+  if (*type == "region") return ParseRegion(*source);
+  return RecorderError{ErrorCode::kCaptureUnavailable,
+                       "Capture source \"" + *type + "\" is not supported yet.", std::nullopt};
 }
 
 }  // namespace
@@ -201,14 +229,14 @@ void DesktopScreenRecorderPlugin::HandleStartRecording(
   const VideoResolution resolution =
       resolution_name ? ParseVideoResolution(*resolution_name).value_or(VideoResolution::kOriginal)
                       : VideoResolution::kOriginal;
-  const std::variant<std::wstring, RecorderError> monitor_id = ParseSource(Find(*map, "source"));
-  if (const auto* error = std::get_if<RecorderError>(&monitor_id)) {
+  std::variant<CaptureTarget, RecorderError> source = ParseSource(Find(*map, "source"));
+  if (const auto* error = std::get_if<RecorderError>(&source)) {
     result->Error(ErrorCodeName(error->code), error->message);
     return;
   }
 
   controller_->Start(
-      {Utf8ToWide(*path), static_cast<uint32_t>(*fps), std::get<std::wstring>(monitor_id),
+      {Utf8ToWide(*path), static_cast<uint32_t>(*fps), std::move(std::get<CaptureTarget>(source)),
        AsBool(Find(*map, "showCursor"), true), AsBool(Find(*map, "showBorder"), true),
        quality, resolution, AsBool(Find(*map, "hardwareEncoder"), false)},
       [this, result](std::optional<RecorderError> error) {

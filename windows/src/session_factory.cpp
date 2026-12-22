@@ -1,5 +1,8 @@
 #include "session_factory.h"
 
+#include <string>
+#include <variant>
+
 #include "d3d11_device.h"
 #include "mf_video_encoder.h"
 #include "recording_session.h"
@@ -15,26 +18,58 @@ MonitorSessionFactory::MonitorSessionFactory(
 
 std::unique_ptr<IRecordingSession> MonitorSessionFactory::Create(
     const RecordingOptions& options) {
-  const MonitorInfo monitor = ResolveMonitor(*monitors_, options.monitor_id);
   auto device = Device();
+  const CaptureOptions capture_options{options.show_cursor, options.show_border};
+  CapturePlan plan = std::visit(
+      [&](const auto& target) { return Plan(target, device, capture_options); }, options.source);
+  auto processor = CreateProcessor(device, {plan.capture->width(), plan.capture->height()},
+                                   plan.crop, options.resolution);
   // Software H.264 unless the caller opts in: the NVIDIA hardware encoder MFT
   // leaked ~7 OS handles per recording in the stress test, while the software
   // encoder leaks none. Software costs more CPU (about one core at 1080p60).
-  auto capture = WgcCapture::ForItem(device, Item(monitor),
-                                     CaptureOptions{options.show_cursor, options.show_border});
-  auto processor = CreateProcessor(device, {capture->width(), capture->height()}, options);
   return std::make_unique<RecordingSession>(
-      std::move(capture), std::make_unique<MfVideoEncoder>(device, options.hardware_encoder),
+      std::move(plan.capture), std::make_unique<MfVideoEncoder>(device, options.hardware_encoder),
       device, std::move(processor));
 }
 
+MonitorSessionFactory::CapturePlan MonitorSessionFactory::Plan(
+    const MonitorTarget& target, winrt::com_ptr<ID3D11Device> device,
+    const CaptureOptions& options) {
+  const MonitorInfo monitor = ResolveMonitor(*monitors_, target.monitor_id);
+  return {WgcCapture::ForItem(std::move(device), Item(monitor), options), std::nullopt};
+}
+
+MonitorSessionFactory::CapturePlan MonitorSessionFactory::Plan(
+    const RegionTarget& target, winrt::com_ptr<ID3D11Device> device,
+    const CaptureOptions& options) {
+  const MonitorInfo monitor = ResolveMonitor(*monitors_, target.monitor_id);
+  const FrameRect& rect = target.rect;
+  // 64-bit sums: x + width must not wrap around.
+  if (rect.width < 2 || rect.height < 2 ||
+      uint64_t{rect.x} + rect.width > static_cast<uint64_t>(monitor.width) ||
+      uint64_t{rect.y} + rect.height > static_cast<uint64_t>(monitor.height)) {
+    throw RecorderErrorException(
+        ErrorCode::kInvalidRegion,
+        "The region " + std::to_string(rect.width) + "x" + std::to_string(rect.height) + " at (" +
+            std::to_string(rect.x) + ", " + std::to_string(rect.y) +
+            ") does not fit inside the monitor (" + std::to_string(monitor.width) + "x" +
+            std::to_string(monitor.height) + ").");
+  }
+  return {WgcCapture::ForItem(std::move(device), Item(monitor), options), rect};
+}
+
 std::unique_ptr<IFrameProcessor> MonitorSessionFactory::CreateProcessor(
-    winrt::com_ptr<ID3D11Device> device, VideoSize capture, const RecordingOptions& options) {
-  const VideoSize output = FitResolution(capture.width, capture.height, options.resolution);
-  if (output.width == capture.width && output.height == capture.height) {
+    winrt::com_ptr<ID3D11Device> device, VideoSize capture, std::optional<FrameRect> crop,
+    VideoResolution resolution) {
+  const VideoSize content = crop ? VideoSize{crop->width, crop->height} : capture;
+  const VideoSize output = FitResolution(content.width, content.height, resolution);
+  const bool whole_frame =
+      !crop || (crop->x == 0 && crop->y == 0 && crop->width == capture.width &&
+                crop->height == capture.height);
+  if (whole_frame && output.width == capture.width && output.height == capture.height) {
     return std::make_unique<PassthroughProcessor>(output);
   }
-  return std::make_unique<VideoProcessorScaler>(std::move(device), output);
+  return std::make_unique<VideoProcessorScaler>(std::move(device), output, crop);
 }
 
 winrt::com_ptr<ID3D11Device> MonitorSessionFactory::Device() {

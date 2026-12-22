@@ -10,16 +10,19 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "frame_processor.h"
 #include "monitor_provider.h"
+#include "wgc_capture.h"
 #include "recording_session_interface.h"
 
 namespace desktop_screen_recorder {
 
-// Creates sessions that record a monitor with Windows Graphics Capture into
-// an H.264/MP4 file via Media Foundation.
+// Creates sessions that record a capture target (a monitor or a region of
+// one) with Windows Graphics Capture into an H.264/MP4 file via Media
+// Foundation.
 //
 // The D3D device and the capture items are reused across sessions: a new
 // device per recording piled up memory that D3D frees lazily, and every new
@@ -29,8 +32,8 @@ class MonitorSessionFactory {
  public:
   explicit MonitorSessionFactory(std::shared_ptr<const IMonitorProvider> monitors);
 
-  // Records the monitor named by |options.monitor_id| (primary if empty).
-  // Throws RecorderErrorException, e.g. kMonitorNotFound.
+  // Records |options.source|. Throws RecorderErrorException, e.g.
+  // kMonitorNotFound or kInvalidRegion.
   std::unique_ptr<IRecordingSession> Create(const RecordingOptions& options);
 
  private:
@@ -39,10 +42,23 @@ class MonitorSessionFactory {
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem item;
   };
 
-  // Scales the capture down to |options.resolution|, or passes it through.
+  // The capture source for a target and the part of its frames to record.
+  struct CapturePlan {
+    std::unique_ptr<ICaptureSource> capture;
+    std::optional<FrameRect> crop;  // Whole frame if empty.
+  };
+
+  CapturePlan Plan(const MonitorTarget& target, winrt::com_ptr<ID3D11Device> device,
+                   const CaptureOptions& options);
+  CapturePlan Plan(const RegionTarget& target, winrt::com_ptr<ID3D11Device> device,
+                   const CaptureOptions& options);
+
+  // Crops to |crop| and scales down to |resolution|, or passes frames through
+  // when neither changes them.
   static std::unique_ptr<IFrameProcessor> CreateProcessor(winrt::com_ptr<ID3D11Device> device,
                                                           VideoSize capture,
-                                                          const RecordingOptions& options);
+                                                          std::optional<FrameRect> crop,
+                                                          VideoResolution resolution);
   winrt::com_ptr<ID3D11Device> Device();
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem Item(const MonitorInfo& monitor);
 

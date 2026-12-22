@@ -37,7 +37,7 @@ TEST_F(MonitorSessionFactoryTest, RecordsEachMonitorAtItsSize) {
   for (const MonitorInfo& monitor : monitors_->List()) {
     SCOPED_TRACE(monitor.id);
     TempFile file(L"monitor.mp4");
-    const RecordingOptions options{file.path(), 30, monitor.id};
+    const RecordingOptions options{file.path(), 30, MonitorTarget{monitor.id}};
 
     // Twice: the second session reuses the cached capture item.
     for (int i = 0; i < 2; ++i) {
@@ -59,7 +59,7 @@ TEST_F(MonitorSessionFactoryTest, RecordsEachMonitorAtItsSize) {
 TEST_F(MonitorSessionFactoryTest, EmptyIdRecordsPrimaryMonitor) {
   const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
   TempFile file(L"primary.mp4");
-  const RecordingOptions options{file.path(), 30, L""};
+  const RecordingOptions options{file.path(), 30, MonitorTarget{}};
   auto session = factory_.Create(options);
   session->Start(options, nullptr);
   std::this_thread::sleep_for(200ms);
@@ -88,9 +88,77 @@ TEST_F(MonitorSessionFactoryTest, ResolutionScalesThePrimaryMonitorDown) {
   EXPECT_GE(info.frames, 10);
 }
 
+TEST_F(MonitorSessionFactoryTest, RecordsARegionOfEachMonitor) {
+  for (const MonitorInfo& monitor : monitors_->List()) {
+    SCOPED_TRACE(monitor.id);
+    TempFile file(L"region.mp4");
+    // Bottom-right corner, odd size: the encoder rounds it down to even.
+    const FrameRect rect{static_cast<uint32_t>(monitor.width) - 641,
+                         static_cast<uint32_t>(monitor.height) - 361, 641, 361};
+    const RecordingOptions options{file.path(), 30, RegionTarget{monitor.id, rect}};
+    auto session = factory_.Create(options);
+    session->Start(options, nullptr);
+    std::this_thread::sleep_for(300ms);
+    const RecordingSummary summary = session->Stop();
+    EXPECT_EQ(summary.width, 640u);
+    EXPECT_EQ(summary.height, 360u);
+    Mp4Info info;
+    ASSERT_TRUE(InspectMp4(file.path(), &info));
+    EXPECT_EQ(info.width, 640u);
+    EXPECT_EQ(info.height, 360u);
+    EXPECT_GE(info.frames, 5);
+  }
+}
+
+TEST_F(MonitorSessionFactoryTest, RegionIsScaledDownToTheResolutionLimit) {
+  const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
+  if (primary.width < 1600 || primary.height < 900) GTEST_SKIP() << "Monitor too small.";
+  TempFile file(L"region_scaled.mp4");
+  RecordingOptions options{file.path(), 30, RegionTarget{L"", FrameRect{0, 0, 1600, 900}}};
+  options.resolution = VideoResolution::kP720;
+  auto session = factory_.Create(options);
+  session->Start(options, nullptr);
+  std::this_thread::sleep_for(300ms);
+  const RecordingSummary summary = session->Stop();
+  EXPECT_EQ(summary.width, 1280u);
+  EXPECT_EQ(summary.height, 720u);
+}
+
+TEST_F(MonitorSessionFactoryTest, RegionOutsideTheMonitorIsInvalidRegion) {
+  const MonitorInfo primary = ResolveMonitor(*monitors_, L"");
+  const uint32_t width = static_cast<uint32_t>(primary.width);
+  const uint32_t height = static_cast<uint32_t>(primary.height);
+  const FrameRect invalid[] = {
+      {1, 0, width, height},           // One pixel too wide.
+      {0, 1, width, height},           // One pixel too tall.
+      {width, 0, 2, 2},                // Starts right of the monitor.
+      {0, 0, 1, 10},                   // Too small.
+      {UINT32_MAX - 1, 0, 10, 10},     // x + width wraps around in 32 bits.
+  };
+  for (const FrameRect& rect : invalid) {
+    SCOPED_TRACE(testing::Message() << rect.x << "," << rect.y << " " << rect.width << "x"
+                                    << rect.height);
+    try {
+      factory_.Create({L"unused.mp4", 30, RegionTarget{L"", rect}});
+      ADD_FAILURE() << "Create() should have thrown";
+    } catch (const RecorderErrorException& e) {
+      EXPECT_EQ(e.error().code, ErrorCode::kInvalidRegion);
+    }
+  }
+}
+
+TEST_F(MonitorSessionFactoryTest, RegionOnUnknownMonitorIsMonitorNotFound) {
+  try {
+    factory_.Create({L"unused.mp4", 30, RegionTarget{L"\\\\.\\DISPLAY_MISSING", {0, 0, 10, 10}}});
+    FAIL() << "Create() should have thrown";
+  } catch (const RecorderErrorException& e) {
+    EXPECT_EQ(e.error().code, ErrorCode::kMonitorNotFound);
+  }
+}
+
 TEST_F(MonitorSessionFactoryTest, UnknownMonitorIsMonitorNotFound) {
   try {
-    factory_.Create({L"unused.mp4", 30, L"\\\\.\\DISPLAY_MISSING"});
+    factory_.Create({L"unused.mp4", 30, MonitorTarget{L"\\\\.\\DISPLAY_MISSING"}});
     FAIL() << "Create() should have thrown";
   } catch (const RecorderErrorException& e) {
     EXPECT_EQ(e.error().code, ErrorCode::kMonitorNotFound);

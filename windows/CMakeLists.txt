@@ -25,6 +25,7 @@ list(APPEND PLUGIN_SOURCES
   "src/capture_access.cpp"
   "src/capture_access.h"
   "src/capture_source.h"
+  "src/capture_target.h"
   "src/d3d11_device.cpp"
   "src/d3d11_device.h"
   "src/frame_processor.h"
