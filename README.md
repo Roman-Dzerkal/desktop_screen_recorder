@@ -24,14 +24,14 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 
 ## At a Glance
 
-| 🖥️ Display capture | 🎞️ Video output | ⚡ Encoding | 🎛️ Recording controls |
-|:---:|:---:|:---:|:---:|
-| Monitor, window or region | MP4 / H.264 | Software or opt-in hardware | FPS, quality, resolution, cursor, border |
+| 🖥️ Display capture | 🎞️ Video output | 🔊 Audio | 📸 Screenshots | 🎛️ Recording controls |
+|:---:|:---:|:---:|:---:|:---:|
+| Monitor, window or region | MP4 / H.264, software or opt-in hardware | System audio and microphone, optional separate file | PNG, JPEG, WebP or clipboard | FPS, quality, resolution, cursor, border, pause |
 
 **Built on Windows Graphics Capture, Direct3D 11, and Media Foundation.** No FFmpeg executable or bundled encoder binaries required.
 
 > [!IMPORTANT]
-> **v0.3.0 supports Windows screen recording only.** macOS and Linux implementations are planned, not available. Audio is not supported yet.
+> **v0.4.0 supports Windows only.** macOS and Linux implementations are planned, not available.
 
 ## Contents
 
@@ -50,7 +50,7 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 
 ## See It in Action
 
-The [Flutter example application](example/) lets you pick a monitor, a window or a region, configure quality, resolution and encoding, and start or stop an MP4 recording.
+The [Flutter example application](example/) lets you pick a monitor, a window or a region, configure quality, resolution and encoding, record system audio and a microphone, pause and resume, and take screenshots to a file or the clipboard.
 
 <!-- Add a real capture of the example app here when available.
 <div align="center">
@@ -78,6 +78,9 @@ flutter run -d windows
 - **Limit the output size.** Scale 4K down to 1080p or 720p on the GPU with `resolution`.
 - **Choose your encoder.** Software encoding by default, with optional hardware H.264 encoding and software fallback.
 - **Customize the capture.** Include or hide the cursor and request capture-border removal on supported Windows versions.
+- **Record audio.** System audio, a microphone, or both mixed into one AAC track in sync with the video, and optionally the same track as a separate `.m4a` or `.wav` file.
+- **Pause and resume.** The paused time is left out of the file; video and audio continue seamlessly.
+- **Take screenshots.** Capture a monitor, a window or a region to PNG, JPEG or WebP, or straight to the clipboard.
 - **Flutter-friendly lifecycle.** Start and stop from Dart, observe recording states, and handle typed errors.
 
 ---
@@ -98,7 +101,7 @@ import 'package:desktop_screen_recorder/desktop_screen_recorder.dart';
 Future<void> recordScreen() async {
   final recorder = DesktopScreenRecorder();
 
-  // Listen for idle, starting, recording, stopping, and error states.
+  // Listen for idle, starting, recording, paused, stopping, and error states.
   final subscription = recorder.states.listen((state) {
     print('Recorder state: $state');
   });
@@ -116,6 +119,7 @@ Future<void> recordScreen() async {
         showCursor: true,
         showBorder: true,
         hardwareEncoder: false,
+        audio: const AudioOptions(systemAudio: true),
       ),
     );
 
@@ -158,6 +162,8 @@ RecordingOptions(outputPath: path, monitorId: id);
 RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
 ```
 
+**Upgrading from v0.3.0?** No changes are required. `RecordingState` has a new value, `paused`: an exhaustive `switch` over it needs a new case.
+
 ---
 
 ## Recording Options
@@ -172,6 +178,7 @@ RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
 | `showCursor` | Include mouse pointer | `true` / `false`; Windows 10 2004+ |
 | `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11 |
 | `hardwareEncoder` | Request hardware H.264 | `false` by default; falls back to software |
+| `audio` | Audio track | `null` (default: no audio) or `AudioOptions(systemAudio:, microphone:, separateAudioPath:)` |
 
 At **1080p / 30 FPS**, the current quality presets target approximately **5 / 9 / 16 Mbit/s** (low / medium / high). Actual file sizes depend on content and recording duration.
 
@@ -207,9 +214,61 @@ await recorder.startRecording(
 
 A window keeps the video size it had at the start; when it is resized, its content is scaled to fit with black bars. If the window is closed (or a recorded monitor is disconnected), the recording finishes on its own: the file is saved and `finishedRecordings` emits a result with `endReason: RecordingEndReason.sourceClosed`.
 
+### Audio
+
+```dart
+final microphones = await recorder.getAudioDevices(); // The default one first.
+
+await recorder.startRecording(
+  RecordingOptions(
+    outputPath: r'C:\Videos\talk.mp4',
+    audio: AudioOptions(
+      systemAudio: true, // What the speakers play.
+      microphone: MicrophoneSource.device(microphones.first.id), // Or MicrophoneSource.defaultDevice().
+      separateAudioPath: r'C:\Videos\talk.m4a', // Optional: .m4a (AAC) or .wav.
+    ),
+  ),
+);
+final result = await recorder.stopRecording();
+print(result.audioPath); // C:\Videos\talk.m4a
+```
+
+System audio and the microphone are mixed into one AAC track (48 kHz stereo; 96, 128 or 192 kbit/s by `quality`), aligned with the video. Silence is recorded while nothing plays.
+
+### Pause and resume
+
+```dart
+await recorder.pauseRecording();  // State: paused.
+await recorder.resumeRecording(); // State: recording.
+```
+
+The paused time is left out of the video and the audio. A paused recording can be stopped directly.
+
+### Screenshots
+
+```dart
+// To a file; the extension must match the format.
+final shot = await recorder.takeScreenshot(
+  ScreenshotOptions(
+    destination: ScreenshotDestination.file(r'C:\Pictures\screen.webp'),
+    source: WindowSource(notepad.id),
+    format: ImageFormat.webp,
+    quality: 85,
+  ),
+);
+print('${shot.path}: ${shot.width}x${shot.height}');
+
+// Or to the clipboard (pasted as PNG or as a bitmap).
+await recorder.takeScreenshot(
+  const ScreenshotOptions(destination: ScreenshotDestination.clipboard()),
+);
+```
+
+Screenshots take the same sources as recordings, plus `showCursor` and `resolution`. They are not available while a recording is running or paused.
+
 ### Recording states & errors
 
-The `states` stream reports `idle`, `starting`, `recording`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, and `captureUnavailable`.
+The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, `captureUnavailable`, `audioDeviceNotFound`, `audioUnavailable`, `notPaused`, and `invalidImageFormat`.
 
 ---
 
@@ -233,10 +292,12 @@ flowchart LR
     B --> C[Windows Graphics Capture]
     C --> D[Direct3D 11]
     D --> E[Media Foundation]
-    E --> F[H.264 / MP4 file]
+    B --> G[WASAPI audio]
+    G --> E
+    E --> F[MP4 file: H.264 + AAC]
 ```
 
-The Windows backend captures a monitor or a window, crops and scales frames on the GPU with the Direct3D 11 video processor when needed, and writes H.264 video using Media Foundation.
+The Windows backend captures a monitor or a window, crops and scales frames on the GPU with the Direct3D 11 video processor when needed, and writes H.264 video using Media Foundation. Audio is captured with WASAPI (loopback for system audio), aligned to the video timeline, mixed and encoded to AAC. Screenshots are encoded with WIC (PNG, JPEG) and libwebp (WebP).
 
 The current implementation copies frames through system memory before encoding; a zero-copy GPU path remains a future optimization.
 
@@ -246,7 +307,11 @@ The current implementation copies frames through system memory before encoding; 
 
 This is an early-stage native recording library. Please review these constraints before using it in production:
 
-- **Video only:** no microphone or system audio.
+- **System audio comes from the default output device** as a whole: one app's audio cannot be recorded alone. If the default device changes during a recording, the old device is still recorded until it is unplugged.
+- **One audio track:** system audio and the microphone are mixed, with no volume controls.
+- **While paused,** the screen is still captured (nothing is written), so CPU use stays as it was.
+- **Screenshots** cannot be taken during a recording. WebP images are limited to 16383 px per side. The clipboard always gets a lossless image.
+- **First build needs network access:** libwebp is downloaded by CMake.
 - **One active recording per process.** A region must lie inside a single monitor.
 - **Output resolution:** the source size, or smaller with `resolution` (odd dimensions are rounded down to even). A window's video size is fixed when recording starts.
 - **Windows feature differences:** cursor control requires Windows 10 version 2004+; hiding the capture border requires Windows 11. Older systems ignore unsupported options.
@@ -270,8 +335,9 @@ The recorder maintains a constant output frame rate by repeating the last frame 
 | Cursor and capture-border options | ✅ |
 | Optional hardware H.264 encoding | ✅ |
 | Window and region capture | ✅ |
-| Microphone and system audio | Planned |
-| Pause and resume | Planned |
+| Microphone and system audio | ✅ |
+| Pause and resume | ✅ |
+| Screenshots (PNG, JPEG, WebP, clipboard) | ✅ |
 | Output resolution controls | ✅ |
 | Zero-copy GPU encoding | Planned |
 | macOS and Linux backends | Planned |
@@ -306,7 +372,7 @@ cd example
 flutter test integration_test -d windows
 ```
 
-Native Google Test coverage and repeated-recording stress tests are also part of the Windows development workflow. Tests that capture the screen require an interactive desktop session.
+Native Google Test coverage and repeated-recording stress tests are also part of the Windows development workflow. Tests that capture the screen require an interactive desktop session; the audio sync tests play a short beep on the default output device.
 
 ---
 

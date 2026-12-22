@@ -91,7 +91,10 @@ TEST_F(ClipboardTest, PutsTheImageAsDibAndPng) {
 }
 
 TEST_F(ClipboardTest, BusyClipboardIsFileAccessDenied) {
-  ASSERT_TRUE(OpenClipboard(nullptr));  // This thread keeps it open.
+  // This thread keeps it open. Another app may hold it for a moment.
+  bool opened = false;
+  for (int attempt = 0; attempt < 100 && !(opened = OpenClipboard(nullptr)); ++attempt) Sleep(10);
+  ASSERT_TRUE(opened);
   std::optional<ErrorCode> code;
   std::thread([&code] {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);

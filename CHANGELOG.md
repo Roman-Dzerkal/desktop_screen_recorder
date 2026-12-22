@@ -1,3 +1,34 @@
+## 0.4.0
+
+Audio, pause and resume, and screenshots on Windows.
+
+**Audio**
+
+* `RecordingOptions.audio` adds an AAC track (48 kHz stereo) to the MP4. `AudioOptions(systemAudio: true)` records what the default output device plays; `microphone: MicrophoneSource.defaultDevice()` or `MicrophoneSource.device(id)` records a microphone. Both can be on: they are mixed into one track, aligned with the video.
+* `getAudioDevices()` lists the microphones (`AudioDevice`: id, name, default flag), the default one first.
+* `AudioOptions.separateAudioPath` also saves the same audio track to its own file: `.m4a` (AAC) or `.wav` (16-bit PCM). `RecordingResult.audioPath` returns its path.
+* The audio bitrate follows `quality`: 96, 128 or 192 kbit/s.
+* When the output device is unplugged, system audio continues from the new default device; silence is recorded in between.
+* New error codes: `audioDeviceNotFound` (the microphone does not exist or is disabled) and `audioUnavailable` (there is no output device, or audio capture failed).
+
+**Pause and resume**
+
+* `pauseRecording()` and `resumeRecording()`, with the new `RecordingState.paused`. The paused time is left out of the video and the audio, which continue seamlessly. A paused recording can be stopped directly.
+* `pauseRecording()` fails with `notRecording` unless a recording is running; `resumeRecording()` fails with the new `notPaused` unless it is paused.
+
+**Screenshots**
+
+* `takeScreenshot(ScreenshotOptions)` captures a monitor, a window or a region (the same `CaptureSource` as recordings) with `showCursor` and `resolution`, and returns a `Screenshot` (path, width, height).
+* `destination`: `ScreenshotDestination.file(path)` or `ScreenshotDestination.clipboard()` (pasted as PNG or as a bitmap).
+* `format`: `ImageFormat.png` (default), `jpeg` or `webp`, with `quality` 1–100 for JPEG and WebP. The file extension must match the format, otherwise the new `invalidImageFormat` is thrown. WebP images are limited to 16383 px per side.
+* Not available while a recording is running or paused (`alreadyRecording`). A minimized window fails with `captureUnavailable`.
+
+**Other changes**
+
+* `RecordingState` has a new value, `paused`: an exhaustive `switch` over it needs a new case. Custom `DesktopScreenRecorderPlatform` implementations must implement the new methods.
+* The first Windows build downloads libwebp 1.5.0 (used for WebP screenshots) with CMake, so it needs network access.
+* Example app: audio sources with a separate audio file, a pause/resume button and screenshots to a file or the clipboard.
+
 ## 0.3.0
 
 Window and region capture and a resolution limit on Windows.
