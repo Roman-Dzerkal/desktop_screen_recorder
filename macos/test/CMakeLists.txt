@@ -39,8 +39,10 @@ add_executable(dsr_macos_test
   ${DSR_CORE_SOURCES}
   ${DSR_COMMON_TEST_SOURCES}
   audio_file_test.mm
+  audio_file_test.mm
   channel_handler_test.mm
   dsr_channel_test.mm
+  mac_audio_sources_test.mm
   mac_recording_session_test.mm
   main_queue_dispatcher_test.mm
   monitor_test.mm
