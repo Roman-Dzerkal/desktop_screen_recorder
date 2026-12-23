@@ -33,7 +33,7 @@ Capture a Windows, Linux or macOS display, configure your recording, and save an
 **Built on Windows Graphics Capture, Direct3D 11, and Media Foundation; on Linux, on X11, PipeWire, and GStreamer; on macOS, on ScreenCaptureKit, VideoToolbox, and AVFoundation.** No FFmpeg executable or bundled encoder binaries required.
 
 > [!IMPORTANT]
-> **v0.7.0 supports Windows, Linux** (X11 and Wayland) **and macOS** (14 Sonoma or later). See [what works on each platform](#features-by-platform).
+> **v1.0.0 supports Windows, Linux** (X11 and Wayland) **and macOS** (14 Sonoma or later). See [what works on each platform](#features-by-platform).
 
 ## Contents
 
@@ -45,9 +45,9 @@ Capture a Windows, Linux or macOS display, configure your recording, and save an
 - [How It Works](#how-it-works)
 - [Known Limitations](#known-limitations)
 - [Migration](#migration)
-- [Roadmap](#roadmap)
 - [Development & Testing](#development--testing)
 - [Contributing](#contributing)
+- [Support the Project](#-support-the-project)
 
 ---
 
@@ -407,7 +407,7 @@ Memory while recording: ~85–95 MB. System audio and a microphone add a few per
 
 ## Known Limitations
 
-This is an early-stage native recording library. Please review these constraints before using it in production:
+Please review these constraints before using the library in production:
 
 - **On Linux,** there is no hardware encoder yet, and videos are limited to about 4K (3840x2160). `getWindows()` lists windows only with a window manager running, which every desktop has.
 - **In a Wayland session,** the user chooses what to record or capture, also for every screenshot, unless `SystemPickerSource(reuseSelection: true)` can repeat the last choice.
@@ -433,6 +433,10 @@ The recorder maintains a constant output frame rate by repeating the last frame 
 ## Migration
 
 Upgrading over several versions? Follow every step from your version up to the new one. All changes are listed in the [changelog](CHANGELOG.md).
+
+### From 0.7.0 to 1.0.0
+
+No changes are required. From 1.0.0 on, the API follows semantic versioning: breaking changes come only with a new major version. The deprecated `RecordingOptions.monitorId` will be removed in 2.0.0; use `source: MonitorSource(monitorId: ...)` instead.
 
 ### From 0.6.x to 0.7.0
 
@@ -485,29 +489,6 @@ await recorder.startRecording(
 
 ---
 
-## Roadmap
-
-| Milestone | Status |
-|---|---|
-| Windows MP4 / H.264 screen recording | ✅ |
-| FPS and quality controls | ✅ |
-| Multi-monitor selection | ✅ |
-| Cursor and capture-border options | ✅ |
-| Optional hardware H.264 encoding | ✅ |
-| Window and region capture | ✅ |
-| Microphone and system audio | ✅ |
-| Pause and resume | ✅ |
-| Screenshots (PNG, JPEG, WebP, clipboard) | ✅ |
-| Output resolution controls | ✅ |
-| Zero-copy GPU encoding | ✅ |
-| Linux backend (X11 and Wayland) | ✅ |
-| Hardware H.264 encoding on Linux | Planned |
-| macOS backend | ✅ |
-
-The roadmap is directional and may change as the project evolves.
-
----
-
 ## Development & Testing
 
 ### Requirements
@@ -557,6 +538,28 @@ If you work with Flutter, Dart, C++, Objective-C, Windows, Linux or macOS APIs, 
 Contributions are welcome in native backends, performance, API design, testing, documentation, and platform support.
 
 [Open an issue](https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues) to discuss a feature, report a bug, or propose a collaboration.
+
+### Testing on your hardware
+
+The plugin is tested on a few machines only, so **reports from real setups are among the most valuable contributions**, especially from:
+
+- Windows with an **AMD or Intel GPU** and `hardwareEncoder: true`;
+- **Linux** on a real X11 desktop and on other distributions than Ubuntu;
+- **macOS** with a **Retina** display, several monitors, or an Intel Mac.
+
+Run the [example app](example/), record and take a few screenshots, and [open an issue](https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues) with what worked and what did not. Mention your OS version, GPU or Mac model, monitors and the `encoder` the result reported. A report that everything worked helps too.
+
+**Thank you to everyone who tests the plugin and reports back** 🙏 Every report makes it better for the next user.
+
+---
+
+## ☕ Support the Project
+
+Desktop Screen Recorder is free and open source.
+
+If you find this project useful, consider supporting its continued development. Your support helps me dedicate more time to building and improving open-source tools for the Flutter community.
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/romandzerkal)
 
 ---
 

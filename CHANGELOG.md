@@ -1,3 +1,12 @@
+## 1.0.0
+
+The first stable release. The API is the one of 0.7.0, and from now on it follows semantic versioning: breaking changes come only with 2.0.0.
+
+* Windows, Linux (X11 and Wayland) and macOS 14 or later: monitors, windows, regions and the system picker, audio, pause and resume, and screenshots, as in 0.7.0.
+* The deprecated `RecordingOptions.monitorId` stays for all of 1.x and will be removed in 2.0.0. Use `source: MonitorSource(monitorId: ...)`.
+* No code changes are needed when upgrading from 0.7.0.
+* New README banner showing all three platforms. The README no longer has a roadmap, and its Contributing section asks for test reports from real hardware. Ko-fi support link in the README and in `funding` (shown on pub.dev).
+
 ## 0.7.0
 
 macOS support, from macOS 14 (Sonoma). Recording on Windows and Linux works as in 0.6.0.
