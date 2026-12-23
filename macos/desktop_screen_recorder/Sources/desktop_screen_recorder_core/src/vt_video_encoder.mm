@@ -17,6 +17,8 @@ namespace {
 // returns the first one, at any frame rate (it does not support
 // MaxFrameDelayCount); the hardware one 1 or 2.
 constexpr int kMaxInFlight = 24;
+// Bits in any second, as a multiple of the average bitrate.
+constexpr double kPeakFactor = 1.5;
 constexpr auto kWriteTimeout = std::chrono::seconds(5);
 NSString* const kSoftwareEncoderId = @"com.apple.videotoolbox.videoencoder.h264";
 
@@ -105,7 +107,15 @@ void VtVideoEncoder::Open(const VideoEncoderConfig& config) {
     (id)kVTCompressionPropertyKey_YCbCrMatrix : (id)kCVImageBufferYCbCrMatrix_ITU_R_709_2,
   };
   status = VTSessionSetProperties(session_, (__bridge CFDictionaryRef)properties);
-  if (status == noErr) status = VTCompressionSessionPrepareToEncodeFrames(session_);
+  if (status == noErr) {
+    // AverageBitRate alone is a wish: on busy content the software encoder
+    // wrote 6 times the target. At most 1.5 times it in any second keeps both
+    // encoders near it and leaves room for key frames. Best effort.
+    NSArray* limits = @[ @(static_cast<double>(config.bitrate) * kPeakFactor / 8), @1 ];
+    VTSessionSetProperty(session_, kVTCompressionPropertyKey_DataRateLimits,
+                         (__bridge CFArrayRef)limits);
+    status = VTCompressionSessionPrepareToEncodeFrames(session_);
+  }
   if (status != noErr) {
     Release();
     throw RecorderErrorException(ErrorCode::kEncoderUnavailable,
