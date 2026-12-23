@@ -1,3 +1,31 @@
+## 0.6.0
+
+Linux support, on X11 and Wayland. Recording on Windows works as in 0.5.0.
+
+**Linux**
+
+* Records to MP4 (H.264) at the same frame rates, qualities and resolutions as on Windows, with pause and resume and an optional cursor.
+* X11: records a monitor, a window or a region of a monitor. `getMonitors()` and `getWindows()` list them. A covered window is recorded too.
+* Wayland: the user chooses the monitor or window in the dialog of the system (`SystemPickerSource`), because an app cannot see the screens and windows there. `getMonitors()`, `getWindows()`, `WindowSource` and sources with a monitor id fail with `unsupportedPlatform`.
+* Audio: system audio, a microphone, or both mixed into one AAC track, and optionally a separate `.m4a` or `.wav` file. Works with PipeWire and PulseAudio. A microphone chosen by id is never replaced by another one: while it is unplugged, silence is recorded.
+* Screenshots to PNG, JPEG, WebP or the clipboard.
+* Needs Ubuntu 24.04 or newer, or another distribution with GStreamer 1.24 and PipeWire 1.0. The README lists the packages to install.
+* `hardwareEncoder` is ignored: the software encoder OpenH264 is used.
+
+**API** (new since 0.5.0)
+
+* `getCapabilities()` returns `RecorderCapabilities`: which sources and features work on this system. Use it to decide what to offer to the user.
+* `SystemPickerSource` records what the user chooses in the dialog of the system. With `reuseSelection: true`, the last choice is recorded again without asking. Not available on Windows.
+* New error code `selectionCancelled`: the user closed that dialog. The state returns to `idle`, not to `error`.
+
+**When upgrading from 0.5.0**
+
+* `CaptureSource` has a new subclass and `RecorderErrorCode` a new value: an exhaustive `switch` over them needs a new case. Custom `DesktopScreenRecorderPlatform` implementations must implement `getCapabilities()`.
+
+**When upgrading from 0.6.0-dev.1**
+
+* No changes are required. On Linux, audio, screenshots and, on X11, windows and regions now work instead of failing with `unsupportedPlatform`.
+
 ## 0.6.0-dev.1
 
 A preview of Linux support. It records video only: audio and screenshots will follow in 0.6.0. Recording on Windows works as in 0.5.0.
