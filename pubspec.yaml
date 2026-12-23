@@ -1,9 +1,9 @@
 name: desktop_screen_recorder
 description: >-
   Native screen recording for Flutter desktop apps: record a monitor, window
-  or region to MP4 with audio, and take screenshots. Windows, and a Linux
-  preview. No FFmpeg.
-version: 0.6.0-dev.1
+  or region to MP4 with audio, and take screenshots. Windows and Linux (X11 and
+  Wayland). No FFmpeg.
+version: 0.6.0
 homepage: https://github.com/Roman-Dzerkal/desktop_screen_recorder
 repository: https://github.com/Roman-Dzerkal/desktop_screen_recorder
 issue_tracker: https://github.com/Roman-Dzerkal/desktop_screen_recorder/issues
@@ -11,7 +11,7 @@ topics:
   - screen-recording
   - video
   - desktop
-  - windows
+  - linux
   - screenshot
 
 environment:

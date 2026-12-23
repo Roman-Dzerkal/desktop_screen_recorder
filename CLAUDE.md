@@ -7,10 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a Flutter desktop plugin (`desktop_screen_recorder`, Windows/Linux/macOS) reconstructed from the pub.dev v0.0.1 archive (git tag `v0.0.1`). See [RECOVERY.md](RECOVERY.md):
 
 - **Windows:** v0.1.0 (Windows MVP) is done: the primary monitor is recorded to an H.264/MP4 file end to end from Flutter. README "Features" and "Known limitations" describe exactly what 0.1.0 does; keep them in sync with the code.
-- **Linux:** in progress for 0.6.0, see "Linux design". The channel layer is done and tested; monitors, windows and regions are recorded on X11 and, in a Wayland session, whatever the user picks in the system dialog, with system audio and microphone; screenshots work too. 0.6.0-dev.1, published, had no windows and regions on X11, no audio and no screenshots; update the README table for the next version.
+- **Linux:** v0.6.0. X11: monitors, windows and regions; Wayland: whatever the user picks in the system dialog. System audio, microphone and screenshots work on both. No hardware encoder until 0.7.0. See "Linux design". Not tested on a real X11 desktop, only on virtual screens.
 - **macOS:** native code is still the stock `flutter create --template=plugin` scaffold, which answers only the removed `getPlatformVersion`.
 - `pubspec.yaml` registers `windows` and `linux`; recording calls fail on macOS with `unsupportedPlatform`. Register a platform only once it really records.
-- Next milestone: Phase 2 of the README roadmap (monitor/window/region selection, audio, pause/resume, hardware encoder opt-in, zero-copy GPU path).
+- Next milestone: 0.7.0, hardware H.264 encoding on Linux (see the README roadmap).
 
 ## Design rules
 
@@ -47,7 +47,7 @@ On Linux: `cd example && flutter build linux --debug`, then `example/build/linux
 
 Building needs `libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`; running needs `gstreamer1.0-plugins-base`, `-good` and `-bad` (OpenH264), and `gstreamer1.0-pipewire` on Wayland. The portal tests start a private bus with `dbus-daemon`.
 
-Linux acceptance (`linux/test/acceptance_test.cc`): `*AcceptanceTest*` prints frames, CPU and memory at each fps (`DSR_ACCEPTANCE_SECONDS`, 3 s by default), `AcceptanceMotion*` counts repeated pictures of a moving bar, and `AcceptanceStress.DISABLED_TwoHundredRecordingsDoNotLeak` (add `--gtest_also_run_disabled_tests`) checks open files, threads and memory, `DISABLED_TwoHundredWindowRecordingsDoNotLeak` the same for a window, `DISABLED_TwoHundredAudioRecordingsDoNotLeak` for system audio, microphone and a separate file, `DISABLED_TwoHundredScreenshotsDoNotLeak` for screenshots (the memory of the audio one creeps up by fragmentation; with `MALLOC_ARENA_MAX=1` it stays at ~31 MB). Measure with an optimized build. 0.6.0 in a 2-core VM without a GPU, 1080p, CPU % of one core: 15/24/30/60 fps ~19/28/34/60, 60 fps scaled to 720p ~46; private memory 40-70 MB; 200 recordings +0 files, +0 MB. 60 fps skips up to 12 % of the frames there because the X server and the animation share the two cores.
+Linux acceptance (`linux/test/acceptance_test.cc`): `*AcceptanceTest*` prints frames, CPU and memory at each fps (`DSR_ACCEPTANCE_SECONDS`, 3 s by default), `AcceptanceMotion*` counts repeated pictures of a moving bar, and `AcceptanceStress.DISABLED_TwoHundredRecordingsDoNotLeak` (add `--gtest_also_run_disabled_tests`) checks open files, threads and memory, `DISABLED_TwoHundredWindowRecordingsDoNotLeak` the same for a window, `DISABLED_TwoHundredAudioRecordingsDoNotLeak` for system audio, microphone and a separate file, `DISABLED_TwoHundredScreenshotsDoNotLeak` for screenshots (the memory of the audio one creeps up by fragmentation; with `MALLOC_ARENA_MAX=1` it stays at ~31 MB). Measure with an optimized build, one test program at a time: in the VM, processes got no CPU for up to 14 s while both cores were busy, which looks like a hanging capture. 0.6.0 in a 2-core VM without a GPU, 1080p, CPU % of one core: 15/24/30/60 fps ~19/28/34/60, 60 fps scaled to 720p ~46; private memory 40-70 MB; 200 recordings +0 files, +0 MB. 60 fps skips up to 12 % of the frames there because the X server and the animation share the two cores.
 
 Wayland acceptance (`linux/test/wayland_acceptance_test.cc`) records the real screen: `DSR_TEST_WAYLAND_TOKEN=<file> <test exe> --gtest_filter='WaylandAcceptance.*'`, without `run_tests.sh`. The system dialog appears the first time; the file then keeps the restore token. Something must move on the screen, because frames arrive only on a change. `DISABLED_TwoHundredRecordingsDoNotLeak` takes about 3 minutes.
 
@@ -128,7 +128,7 @@ A monitor, a window or a region of a monitor, MP4/H.264 with an optional AAC tra
 
 Every new `.cpp`/`.h` must be added to `PLUGIN_SOURCES` in `windows/CMakeLists.txt` (shared ones to `common/common.cmake`), and new tests to the test executable there; the same goes for `linux/CMakeLists.txt`. Hardware H.264 is not guaranteed, so fall back to the software encoder.
 
-## Linux design (0.6.0, in progress)
+## Linux design (0.6.0)
 
 Minimum Ubuntu 24.04 (GStreamer 1.24, PipeWire 1.0). Code lives in `linux/src/`, tests in `linux/test/`; `linux/test/spikes/` holds the experiments behind the design. Done:
 

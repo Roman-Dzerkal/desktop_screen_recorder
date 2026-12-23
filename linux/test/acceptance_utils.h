@@ -131,7 +131,7 @@ inline void ExpectNoLeaks(Recorder& recorder, RecordingOptions options, int bloc
     }
     std::printf("[ measured ] after %3d: %ld files, %ld threads, %.0f MB\n",
                 (block + 1) * per_block, OpenFiles(), Threads(), PrivateMegabytes());
-    if (block == 0) {  // Caches are filled.
+    if (block == 2) {  // Caches and memory pools are filled.
       files = OpenFiles();
       threads = Threads();
       memory = PrivateMegabytes();
