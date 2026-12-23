@@ -8,16 +8,26 @@
 #include <optional>
 #include <thread>
 
+#include "audio_file_writer.h"
+#include "audio_recorder.h"
+#include "audio_sink_fanout.h"
 #include "capture_source.h"
 #include "geometry.h"
 #include "latest_frame_slot.h"
+#include "media_encoder.h"
 #include "recording_session_interface.h"
-#include "video_encoder.h"
 
 namespace desktop_screen_recorder {
 
+// The audio of a recording; empty for a silent video.
+struct SessionAudio {
+  std::unique_ptr<AudioRecorder> recorder;
+  std::unique_ptr<IAudioFileWriter> file;  // Gets the same track. May be null.
+};
+
 // One recording: connects a capture source, whose frames already have the
-// video size, to a video encoder.
+// video size, to a video encoder, and the audio, if any, to the encoder's
+// audio track and the separate audio file.
 //
 // Frames are written at a constant rate of |fps|. When the screen does not
 // change, the last frame is repeated; when the encoder falls behind, frames
@@ -28,7 +38,8 @@ class MacRecordingSession final : public IRecordingSession {
  public:
   // |size| is the size of the capture's frames: even.
   MacRecordingSession(std::unique_ptr<ICaptureSource> capture,
-                      std::unique_ptr<IVideoEncoder> encoder, VideoSize size);
+                      std::unique_ptr<IMediaEncoder> encoder, VideoSize size,
+                      SessionAudio audio = {});
 
   // Stops without finalizing if still running.
   ~MacRecordingSession() override;
@@ -49,10 +60,15 @@ class MacRecordingSession final : public IRecordingSession {
   void Fail(const RecorderError& error);
   void OnSourceClosed();
   int64_t TimestampHns(int64_t frame_index) const;
+  std::optional<AudioStreamConfig> AudioConfig(VideoQuality quality) const;
+  void FinishAudio(int64_t duration_hns);
 
   // The slot is first: it outlives the capture that fills it.
   LatestFrameSlot slot_;
-  std::unique_ptr<IVideoEncoder> encoder_;
+  std::unique_ptr<IMediaEncoder> encoder_;
+  std::unique_ptr<IAudioFileWriter> audio_file_;
+  std::optional<AudioSinkFanout> audio_sink_;  // To the encoder and the file.
+  std::unique_ptr<AudioRecorder> audio_;       // Writes to the sink.
   std::unique_ptr<ICaptureSource> capture_;
   const VideoSize size_;
 

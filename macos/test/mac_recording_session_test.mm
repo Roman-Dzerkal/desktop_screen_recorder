@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "src/media_time.h"
+#include "test/fake_audio_source.h"
 #include "test/fake_capture.h"
 
 namespace desktop_screen_recorder {
@@ -17,14 +18,21 @@ namespace {
 
 using namespace std::chrono_literals;
 
-// The tests of LinuxRecordingSession (without audio, which comes later):
-// the timeline rules are the same.
+// The tests of LinuxRecordingSession: the timeline rules are the same.
 class MacRecordingSessionTest : public ::testing::Test {
  protected:
   std::unique_ptr<MacRecordingSession> Create() {
     return std::make_unique<MacRecordingSession>(std::make_unique<FakeCapture>(&capture_),
                                                  std::make_unique<FakeEncoder>(&encoder_),
                                                  VideoSize{64, 48});
+  }
+
+  std::unique_ptr<MacRecordingSession> CreateWithAudio(
+      std::unique_ptr<IAudioSource> source, std::unique_ptr<IAudioFileWriter> file = nullptr) {
+    return std::make_unique<MacRecordingSession>(
+        std::make_unique<FakeCapture>(&capture_), std::make_unique<FakeEncoder>(&encoder_),
+        VideoSize{64, 48},
+        SessionAudio{std::make_unique<AudioRecorder>(std::move(source)), std::move(file)});
   }
 
   static RecordingOptions Options(uint32_t fps) {
@@ -40,7 +48,72 @@ class MacRecordingSessionTest : public ::testing::Test {
 
 double Seconds(int64_t hns) { return static_cast<double>(hns) / kHnsPerSecond; }
 
+class FakeAudioFile final : public IAudioFileWriter {
+ public:
+  explicit FakeAudioFile(FakeEncoderControl* control) : control_(control) {}
+  void Open(const AudioStreamConfig&) override {
+    if (control_->open_error) throw RecorderErrorException(*control_->open_error);
+  }
+  void WriteAudio(const float*, uint32_t frames, int64_t) override {
+    control_->audio_frames += frames;
+  }
+  void Finalize() override { ++control_->finalized; }
+
+ private:
+  FakeEncoderControl* control_;
+};
+
 }  // namespace
+
+TEST_F(MacRecordingSessionTest, RecordsAudioAsLongAsTheVideo) {
+  FakeEncoderControl file;
+  auto session = CreateWithAudio(std::make_unique<FakeAudioSource>(),
+                                 std::make_unique<FakeAudioFile>(&file));
+  session->Start(Options(50), nullptr, nullptr);
+  std::this_thread::sleep_for(300ms);
+  session->Pause();
+  std::this_thread::sleep_for(300ms);
+  session->Resume();
+  std::this_thread::sleep_for(200ms);
+  const RecordingSummary summary = session->Stop();
+  EXPECT_NEAR(Seconds(summary.duration_hns), 0.5, 0.15);
+  EXPECT_NEAR(static_cast<double>(encoder_.audio_frames) / 48000, Seconds(summary.duration_hns),
+              0.05);
+  EXPECT_EQ(file.audio_frames, encoder_.audio_frames);
+  EXPECT_EQ(file.finalized, 1);
+  EXPECT_EQ(encoder_.finalized, 1);
+  ASSERT_TRUE(encoder_.config->audio);
+  EXPECT_EQ(encoder_.config->audio->sample_rate, 48000u);
+  EXPECT_EQ(encoder_.config->audio->bitrate, 128'000u);
+}
+
+TEST_F(MacRecordingSessionTest, AudioFailuresFailTheStart) {
+  const auto start_error = [](MacRecordingSession& session) {
+    try {
+      session.Start(Options(50), nullptr, nullptr);
+    } catch (const RecorderErrorException& e) {
+      return e.error().code;
+    }
+    return ErrorCode::kRecordingFailed;
+  };
+  EXPECT_EQ(start_error(*CreateWithAudio(std::make_unique<FakeAudioSource>(
+                0.5f, RecorderError{ErrorCode::kAudioUnavailable, "", std::nullopt}))),
+            ErrorCode::kAudioUnavailable);
+  EXPECT_TRUE(capture_.stopped);
+  FakeEncoderControl file;
+  file.open_error = RecorderError{ErrorCode::kFileAccessDenied, "", std::nullopt};
+  EXPECT_EQ(start_error(*CreateWithAudio(std::make_unique<FakeAudioSource>(),
+                                         std::make_unique<FakeAudioFile>(&file))),
+            ErrorCode::kFileAccessDenied);
+}
+
+TEST_F(MacRecordingSessionTest, AVideoWithoutAudioHasNoTrack) {
+  auto session = Create();
+  session->Start(Options(30), nullptr, nullptr);
+  session->Stop();
+  EXPECT_FALSE(encoder_.config->audio);
+  EXPECT_EQ(encoder_.audio_frames, 0);
+}
 
 TEST_F(MacRecordingSessionTest, PassesTheEncoderFlag) {
   RecordingOptions options = Options(30);
