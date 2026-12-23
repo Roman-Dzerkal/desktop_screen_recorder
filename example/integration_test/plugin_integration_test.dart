@@ -25,8 +25,6 @@ void main() {
 
   // run_tests.sh starts a virtual sound card if pulseaudio is installed.
   final noAudio = Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE');
-  // What macOS does not do yet (0.7.0 is in progress).
-  final notYetOnMacOS = Platform.isMacOS;
   final exe = Platform.isWindows ? '.exe' : '';
 
   testWidgets('records the primary monitor to an MP4 file',
@@ -69,7 +67,7 @@ void main() {
     expect(capabilities.windows, isTrue);
     expect(capabilities.regions, isTrue);
     expect(capabilities.audio, isTrue);
-    expect(capabilities.screenshots, !notYetOnMacOS);
+    expect(capabilities.screenshots, isTrue);
   });
 
   testWidgets('lists monitors and records each of them',
@@ -283,7 +281,7 @@ void main() {
   });
 
   testWidgets('takes screenshots of a monitor, a region and the app window',
-      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     const signatures = {
@@ -323,7 +321,7 @@ void main() {
   });
 
   testWidgets('refuses screenshots while recording',
-      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     await recorder.startRecording(RecordingOptions(outputPath: file('a.mp4')));
     await expectLater(

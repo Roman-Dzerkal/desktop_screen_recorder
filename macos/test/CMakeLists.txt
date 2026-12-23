@@ -46,6 +46,7 @@ add_executable(dsr_macos_test
   main_queue_dispatcher_test.mm
   monitor_test.mm
   presence_watched_capture_test.mm
+  screenshot_test.mm
   system_picker_test.mm
   vt_video_encoder_test.mm
   window_list_test.mm
@@ -64,8 +65,8 @@ target_include_directories(dsr_macos_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(DSR_MACOS_FRAMEWORKS
   "-framework Foundation" "-framework AppKit" "-framework AVFoundation" "-framework CoreGraphics"
-  "-framework CoreMedia" "-framework CoreVideo" "-framework ScreenCaptureKit"
-  "-framework VideoToolbox")
+  "-framework CoreMedia" "-framework CoreVideo" "-framework ImageIO" "-framework ScreenCaptureKit"
+  "-framework UniformTypeIdentifiers" "-framework VideoToolbox")
 target_link_libraries(dsr_macos_test PRIVATE dsr_macos_webp gtest_main gmock
   ${DSR_MACOS_FRAMEWORKS})
 
@@ -75,6 +76,7 @@ add_executable(dsr_macos_acceptance ${DSR_CORE_SOURCES}
   acceptance_test.mm
   audio_acceptance_test.mm
   options_acceptance_test.mm
+  screenshot_acceptance_test.mm
   source_acceptance_test.mm)
 target_compile_features(dsr_macos_acceptance PRIVATE cxx_std_20)
 target_compile_options(dsr_macos_acceptance PRIVATE -Wall -Werror
