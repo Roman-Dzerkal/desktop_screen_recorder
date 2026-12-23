@@ -1,0 +1,10 @@
+// Copy this file to Signing.local.xcconfig (git ignores it) and put in your
+// team ID to sign the example with your Apple Development certificate.
+//
+// An ad hoc signature changes with every build, and macOS ties the Screen
+// Recording permission to the signature, so the example would have to be
+// allowed again after each build. A certificate signature stays the same.
+// The team ID is the Organizational Unit of the certificate (Keychain
+// Access, Get Info) or the one Xcode shows under Settings, Accounts.
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = ABCDE12345

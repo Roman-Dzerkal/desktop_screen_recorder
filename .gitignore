@@ -39,6 +39,9 @@ Thumbs.db
 **/Flutter/ephemeral/
 **/Flutter/GeneratedPluginRegistrant.swift
 
+# Local code signing of the macOS example (see Signing.local.xcconfig.example)
+/example/macos/Runner/Configs/Signing.local.xcconfig
+
 # Created by Xcode when it opens the Swift package of the macOS plugin
 /macos/desktop_screen_recorder/.swiftpm/
 /macos/desktop_screen_recorder/.build/
