@@ -46,10 +46,6 @@ CLAUDE.md
 # README images are loaded from GitHub, not from the package
 /doc/
 
-# macOS is in progress (0.7.0); left out until its release
-/macos/
-/example/macos/
-
 # Experiments behind the Linux and macOS designs; not needed to build or test
 /linux/test/spikes/
 /macos/test/spikes/
