@@ -30,6 +30,7 @@ enum class ErrorCode {
   kNotPaused,
   kInvalidImageFormat,
   kSelectionCancelled,
+  kPermissionDenied,
 };
 
 // Name sent to Dart as PlatformException.code. Must match the Dart enum.
@@ -53,6 +54,7 @@ inline const char* ErrorCodeName(ErrorCode code) {
     case ErrorCode::kNotPaused: return "notPaused";
     case ErrorCode::kInvalidImageFormat: return "invalidImageFormat";
     case ErrorCode::kSelectionCancelled: return "selectionCancelled";
+    case ErrorCode::kPermissionDenied: return "permissionDenied";
   }
   return "unknown";
 }
@@ -60,7 +62,8 @@ inline const char* ErrorCodeName(ErrorCode code) {
 struct RecorderError {
   ErrorCode code;
   std::string message;
-  std::optional<PlatformErrorCode> hresult;  // HRESULT on Windows, errno on Linux.
+  // HRESULT on Windows, errno on Linux, OSStatus or error code on macOS.
+  std::optional<PlatformErrorCode> hresult;
 };
 
 // Thrown by native components; converted to a PlatformException at the

@@ -99,6 +99,15 @@ void main() {
     );
   });
 
+  test('a missing permission maps to permissionDenied', () async {
+    mockHandler((_) async => throw PlatformException(code: 'permissionDenied'));
+    await expectLater(
+      platform.startRecording(const RecordingOptions(outputPath: 'a.mp4')),
+      throwsA(isA<RecorderException>()
+          .having((e) => e.code, 'code', RecorderErrorCode.permissionDenied)),
+    );
+  });
+
   test('getWindows parses the window list', () async {
     mockHandler((_) async => [
           {
