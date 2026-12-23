@@ -44,7 +44,9 @@ add_executable(dsr_macos_test
   main_queue_dispatcher_test.mm
   monitor_test.mm
   presence_watched_capture_test.mm
+  system_picker_test.mm
   vt_video_encoder_test.mm
+  window_list_test.mm
 )
 target_compile_features(dsr_macos_test PRIVATE cxx_std_20)
 target_compile_options(dsr_macos_test PRIVATE -Wall -Werror
@@ -66,7 +68,10 @@ target_link_libraries(dsr_macos_test PRIVATE dsr_macos_webp gtest_main gmock
   ${DSR_MACOS_FRAMEWORKS})
 
 # Records the real screen; see acceptance_test.mm.
-add_executable(dsr_macos_acceptance ${DSR_CORE_SOURCES} acceptance_test.mm)
+add_executable(dsr_macos_acceptance ${DSR_CORE_SOURCES}
+  acceptance_main.mm
+  acceptance_test.mm
+  source_acceptance_test.mm)
 target_compile_features(dsr_macos_acceptance PRIVATE cxx_std_20)
 target_compile_options(dsr_macos_acceptance PRIVATE -Wall -Werror
   $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
