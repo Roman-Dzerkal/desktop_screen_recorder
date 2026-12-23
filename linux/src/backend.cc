@@ -7,6 +7,7 @@
 #include "unsupported_backend.h"
 #include "wayland_session_factory.h"
 #include "x11_session_factory.h"
+#include "x11_window_provider.h"
 
 namespace desktop_screen_recorder {
 
@@ -25,7 +26,10 @@ Backend CreateUnsupportedBackend() {
 Backend CreateX11Backend() {
   Backend backend = CreateUnsupportedBackend();
   backend.capabilities.monitors = true;
+  backend.capabilities.windows = true;
+  backend.capabilities.regions = true;
   backend.monitors = std::make_shared<const RandrMonitorProvider>();
+  backend.windows = std::make_shared<const X11WindowProvider>();
   backend.session_factory = [factory = X11SessionFactory(backend.monitors)](
                                 const RecordingOptions& options) { return factory.Create(options); };
   return backend;

@@ -9,12 +9,13 @@
 
 namespace desktop_screen_recorder {
 
-// Creates sessions that record an X11 monitor into an H.264/MP4 file.
+// Creates sessions that record an X11 monitor, window or region into an H.264/MP4 file.
 class X11SessionFactory {
  public:
   explicit X11SessionFactory(std::shared_ptr<const IMonitorProvider> monitors);
 
-  // Throws RecorderErrorException, e.g. kMonitorNotFound.
+  // Throws RecorderErrorException, e.g. kMonitorNotFound, kWindowNotFound or
+  // kInvalidRegion.
   std::unique_ptr<IRecordingSession> Create(const RecordingOptions& options) const;
 
  private:

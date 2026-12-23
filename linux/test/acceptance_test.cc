@@ -13,6 +13,7 @@
 #include "test/acceptance_utils.h"
 #include "test/temp_dir.h"
 #include "test/x11_test_screen.h"
+#include "test/x11_test_window.h"
 
 namespace desktop_screen_recorder {
 namespace test {
@@ -60,6 +61,7 @@ struct Setup {
 };
 
 class AcceptanceTest : public X11Test, public ::testing::WithParamInterface<Setup> {};
+class AcceptanceWindow : public X11Test {};
 class AcceptanceMotion : public X11Test {};
 class AcceptanceStress : public X11Test {};
 
@@ -81,6 +83,17 @@ INSTANTIATE_TEST_SUITE_P(All, AcceptanceTest,
                                            Setup{"60fps", 60, VideoResolution::kOriginal},
                                            Setup{"60fps720p", 60, VideoResolution::kP720}),
                          [](const auto& info) { return std::string(info.param.name); });
+
+// The bar is drawn on the whole screen, so also over the window.
+TEST_F(AcceptanceWindow, RecordsAWindowInRealTime) {
+  const TempDir dir;
+  X11TestWindow window(0, 0, screen_->width(), screen_->height(), {40, 60, 90});
+  RecordingOptions options = Options(dir.File("video.mp4"), 30);
+  options.source = WindowTarget{window.id()};
+  const Animation animation;
+  Recorder recorder(CreateBackend(DisplayServer::kX11).session_factory);
+  Measure(recorder, options, "window30");
+}
 
 // The bar moves two steps per frame. A repeated or a missed picture shows
 // that the capture and the encoder do not run in step.
@@ -126,6 +139,15 @@ TEST_F(AcceptanceStress, DISABLED_TwoHundredRecordingsDoNotLeak) {
   const TempDir dir;
   Recorder recorder(CreateBackend(DisplayServer::kX11).session_factory);
   ExpectNoLeaks(recorder, Options(dir.File("video.mp4"), 60), 8, 25);
+}
+
+TEST_F(AcceptanceStress, DISABLED_TwoHundredWindowRecordingsDoNotLeak) {
+  const TempDir dir;
+  X11TestWindow window(100, 100, 1280, 720, {40, 60, 90});
+  RecordingOptions options = Options(dir.File("video.mp4"), 60);
+  options.source = WindowTarget{window.id()};
+  Recorder recorder(CreateBackend(DisplayServer::kX11).session_factory);
+  ExpectNoLeaks(recorder, options, 8, 25);
 }
 
 }  // namespace test

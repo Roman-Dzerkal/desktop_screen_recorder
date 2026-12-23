@@ -226,6 +226,27 @@ TEST_F(X11CaptureTest, RecordsAMonitorToAFile) {
   EXPECT_NEAR(video.frames[changed].seconds, 1.0, 0.1);
 }
 
+TEST_F(X11CaptureTest, RecordsARegionOfAMonitor) {
+  const TempDir dir;
+  screen_->SetMonitor("SECOND", kSecond);
+  screen_->Fill(kRed);
+  screen_->Fill({960 + 100, 50, 320, 240}, kBlue);
+  RecordingOptions options;
+  options.output_path = dir.File("video.mp4");
+  options.fps = 30;
+  options.source = RegionTarget{"SECOND", {100, 50, 321, 241}};
+  options.show_cursor = false;
+  auto session = X11SessionFactory(std::make_shared<RandrMonitorProvider>()).Create(options);
+  session->Start(options, nullptr, nullptr);
+  std::this_thread::sleep_for(300ms);
+  session->Stop();
+  const DecodedVideo video = DecodeMp4(options.output_path);
+  ASSERT_EQ(video.width, 320u);
+  ASSERT_EQ(video.height, 240u);
+  EXPECT_TRUE(Near(video.frames.front().picture.At(4, 4), kBlue, 6));
+  EXPECT_TRUE(Near(video.frames.front().picture.At(315, 235), kBlue, 6));
+}
+
 TEST_F(X11CaptureTest, AnUnpluggedMonitorEndsTheRecording) {
   const TempDir dir;
   screen_->SetMonitor("SECOND", kSecond);
@@ -243,7 +264,7 @@ TEST_F(X11CaptureTest, AnUnpluggedMonitorEndsTheRecording) {
   EXPECT_GE(DecodeMp4(options.output_path).frames.size(), 1u);
 }
 
-TEST_F(X11CaptureTest, FactoryRejectsWhatIsNotImplemented) {
+TEST_F(X11CaptureTest, FactoryRejectsWhatCannotBeRecorded) {
   X11SessionFactory factory(std::make_shared<RandrMonitorProvider>());
   RecordingOptions options;
   options.fps = 30;
@@ -256,8 +277,12 @@ TEST_F(X11CaptureTest, FactoryRejectsWhatIsNotImplemented) {
     return ErrorCode::kRecordingFailed;
   };
   options.source = WindowTarget{1};
-  EXPECT_EQ(code(), ErrorCode::kUnsupportedPlatform);
-  options.source = RegionTarget{"", {0, 0, 10, 10}};
+  EXPECT_EQ(code(), ErrorCode::kWindowNotFound);
+  options.source = RegionTarget{"", {screen_->width() - 10, 0, 11, 10}};
+  EXPECT_EQ(code(), ErrorCode::kInvalidRegion);
+  options.source = RegionTarget{"NO_SUCH", {0, 0, 10, 10}};
+  EXPECT_EQ(code(), ErrorCode::kMonitorNotFound);
+  options.source = SystemPickerTarget{};
   EXPECT_EQ(code(), ErrorCode::kUnsupportedPlatform);
   options.source = MonitorTarget{"NO_SUCH"};
   EXPECT_EQ(code(), ErrorCode::kMonitorNotFound);
