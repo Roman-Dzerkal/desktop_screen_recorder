@@ -15,7 +15,7 @@ Capture a Windows or Linux display, configure your recording, and save an MP4 �
 
 <br>
 
-<img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows screen recording">
+<img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows and Linux screen recording">
 
 <sub>Windows and Linux today · macOS on the roadmap</sub>
 
