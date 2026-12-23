@@ -47,32 +47,31 @@ void ReplyList(const ChannelHandler::Reply& reply, const Provider& provider) {
 }  // namespace
 
 ChannelHandler::ChannelHandler(std::unique_ptr<IUiDispatcher> dispatcher,
-                               std::unique_ptr<IEventSink> events,
-                               std::shared_ptr<const IMonitorProvider> monitors,
-                               std::shared_ptr<const IWindowProvider> windows,
-                               std::shared_ptr<const IAudioDeviceProvider> audio_devices,
-                               std::shared_ptr<IScreenshotTaker> screenshots,
-                               RecorderController::SessionFactory session_factory)
+                               std::unique_ptr<IEventSink> events, Backend backend)
     : dispatcher_(std::move(dispatcher)),
       events_(std::move(events)),
-      monitors_(std::move(monitors)),
-      windows_(std::move(windows)),
-      audio_devices_(std::move(audio_devices)),
-      screenshots_(std::move(screenshots)),
+      backend_(std::move(backend)),
       controller_(std::make_unique<RecorderController>(
-          std::move(session_factory),
+          backend_.session_factory,
           [this](RecordingState state, const RecorderError* async_error) {
             OnStateChanged(state, async_error);
           },
           [this](const RecordingResult& result) { OnRecordingFinished(result); })) {}
 
+ChannelHandler::~ChannelHandler() {
+  // The controller waits for its current task, which may wait for the user.
+  if (backend_.cancel_selection) backend_.cancel_selection();
+}
+
 void ChannelHandler::HandleMethodCall(std::string_view method, FlValue* arguments, Reply reply) {
-  if (method == "getMonitors") {
-    ReplyList(reply, *monitors_);
+  if (method == "getCapabilities") {
+    ReplySuccess(reply, ToFlValue(backend_.capabilities));
+  } else if (method == "getMonitors") {
+    ReplyList(reply, *backend_.monitors);
   } else if (method == "getWindows") {
-    ReplyList(reply, *windows_);
+    ReplyList(reply, *backend_.windows);
   } else if (method == "getAudioDevices") {
-    ReplyList(reply, *audio_devices_);
+    ReplyList(reply, *backend_.audio_devices);
   } else if (method == "startRecording") {
     StartRecording(arguments, std::move(reply));
   } else if (method == "stopRecording") {
@@ -122,7 +121,7 @@ void ChannelHandler::TakeScreenshot(FlValue* arguments, Reply reply) {
       [this, reply, request = std::get<ScreenshotRequest>(std::move(parsed))] {
         std::variant<ScreenshotResult, RecorderError> outcome;
         try {
-          outcome = screenshots_->Take(request);
+          outcome = backend_.screenshots->Take(request);
         } catch (...) {
           outcome = ErrorFromCurrentException(ErrorCode::kCaptureUnavailable);
         }

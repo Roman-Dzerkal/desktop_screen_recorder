@@ -55,6 +55,11 @@ CapturePlan CapturePlanner::Plan(const RegionTarget& target, const CaptureOption
   return {WgcCapture::ForItem(Device(), Item(monitor), options), rect};
 }
 
+CapturePlan CapturePlanner::Plan(const SystemPickerTarget&, const CaptureOptions&) {
+  throw RecorderErrorException(ErrorCode::kUnsupportedPlatform,
+                               "The system picker is not available on Windows.");
+}
+
 winrt::Windows::Graphics::Capture::GraphicsCaptureItem CapturePlanner::Item(
     const MonitorInfo& monitor) {
   // A different handle for the same device name means the display layout

@@ -59,6 +59,7 @@ class CapturePlanner {
   CapturePlan Plan(const MonitorTarget& target, const CaptureOptions& options);
   CapturePlan Plan(const WindowTarget& target, const CaptureOptions& options);
   CapturePlan Plan(const RegionTarget& target, const CaptureOptions& options);
+  CapturePlan Plan(const SystemPickerTarget& target, const CaptureOptions& options);
 
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem Item(const MonitorInfo& monitor);
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem Item(HWND window);

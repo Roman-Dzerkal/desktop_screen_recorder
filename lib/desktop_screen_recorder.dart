@@ -4,6 +4,7 @@ import 'src/exceptions/recorder_exception.dart';
 import 'src/models/audio_device.dart';
 import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
+import 'src/models/recorder_capabilities.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
 import 'src/models/screenshot.dart';
@@ -22,6 +23,7 @@ export 'src/models/audio_options.dart';
 export 'src/models/capture_source.dart';
 export 'src/models/desktop_window.dart';
 export 'src/models/monitor.dart';
+export 'src/models/recorder_capabilities.dart';
 export 'src/models/recording_options.dart';
 export 'src/models/recording_result.dart';
 export 'src/models/screenshot.dart';
@@ -35,12 +37,22 @@ export 'src/models/video_encoder_info.dart';
 class DesktopScreenRecorder {
   static DesktopScreenRecorderPlatform get _platform => DesktopScreenRecorderPlatform.instance;
 
+  /// What the recorder can do on this system, to decide which choices to offer
+  /// to the user. The answer does not change while the app runs.
+  Future<RecorderCapabilities> getCapabilities() => _platform.getCapabilities();
+
   /// Monitors that can be recorded, primary first. Pass a [Monitor.id] to
   /// `MonitorSource` or `RegionSource`.
+  ///
+  /// Throws [RecorderException] with [RecorderErrorCode.unsupportedPlatform]
+  /// where [RecorderCapabilities.monitors] is `false`.
   Future<List<Monitor>> getMonitors() => _platform.getMonitors();
 
   /// Top-level windows that can be recorded. Pass a [DesktopWindow.id] to
   /// `WindowSource`.
+  ///
+  /// Throws [RecorderException] with [RecorderErrorCode.unsupportedPlatform]
+  /// where [RecorderCapabilities.windows] is `false`.
   Future<List<DesktopWindow>> getWindows() => _platform.getWindows();
 
   /// Microphones and other audio input devices, the default one first. Pass
@@ -56,7 +68,8 @@ class DesktopScreenRecorder {
   /// or [RecorderErrorCode.invalidRegion] for a source that cannot be
   /// recorded, [RecorderErrorCode.audioDeviceNotFound] or
   /// [RecorderErrorCode.audioUnavailable] for audio that cannot be recorded,
-  /// or [RecorderErrorCode.alreadyRecording] if a recording is active.
+  /// [RecorderErrorCode.selectionCancelled] if the user closed the dialog of
+  /// the system, or [RecorderErrorCode.alreadyRecording] if a recording is active.
   Future<void> startRecording(RecordingOptions options) async {
     validateRecordingOptions(options);
     await _platform.startRecording(options);

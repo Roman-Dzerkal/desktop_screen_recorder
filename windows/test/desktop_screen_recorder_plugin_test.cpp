@@ -237,6 +237,29 @@ TEST_F(PluginTest, GetMonitorsReturnsMonitorMaps) {
   EXPECT_FALSE(std::get<bool>(second.at(EncodableValue("isPrimary"))));
 }
 
+TEST_F(PluginTest, GetCapabilitiesHasEverythingButTheSystemPicker) {
+  const Reply reply = Call("getCapabilities");
+  ASSERT_TRUE(reply.success);
+  const auto& map = std::get<EncodableMap>(reply.value);
+  for (const char* key :
+       {"monitors", "windows", "regions", "audio", "screenshots", "hardwareEncoder"}) {
+    EXPECT_TRUE(std::get<bool>(map.at(EncodableValue(key)))) << key;
+  }
+  EXPECT_FALSE(std::get<bool>(map.at(EncodableValue("systemPicker"))));
+}
+
+TEST_F(PluginTest, StartRecordingPassesTheSystemPicker) {
+  auto args = std::get<EncodableMap>(StartArgs("a.mp4", 30));
+  args[EncodableValue("source")] = EncodableValue(EncodableMap{
+      {EncodableValue("type"), EncodableValue("systemPicker")},
+      {EncodableValue("reuseSelection"), EncodableValue(true)},
+  });
+  ASSERT_TRUE(Call("startRecording", EncodableValue(args)).success);
+  const auto* target = std::get_if<SystemPickerTarget>(&control_->last_options.source);
+  ASSERT_NE(target, nullptr);
+  EXPECT_TRUE(target->reuse_selection);
+}
+
 TEST_F(PluginTest, GetMonitorsWithNoMonitorsReturnsEmptyList) {
   monitors_->monitors.clear();
   const Reply reply = Call("getMonitors");

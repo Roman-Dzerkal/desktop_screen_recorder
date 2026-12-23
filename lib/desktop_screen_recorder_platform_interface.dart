@@ -5,6 +5,7 @@ import 'src/enums/recording_state.dart';
 import 'src/models/audio_device.dart';
 import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
+import 'src/models/recorder_capabilities.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
 import 'src/models/screenshot.dart';
@@ -29,6 +30,11 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
   static set instance(DesktopScreenRecorderPlatform instance) {
     PlatformInterface.verifyToken(instance, _token);
     _instance = instance;
+  }
+
+  /// Returns what the recorder can do on this system.
+  Future<RecorderCapabilities> getCapabilities() {
+    throw UnimplementedError('getCapabilities() has not been implemented.');
   }
 
   /// Returns the monitors that can be recorded.

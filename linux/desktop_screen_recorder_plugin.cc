@@ -54,12 +54,10 @@ void desktop_screen_recorder_plugin_register_with_registrar(FlPluginRegistrar* r
   FlBinaryMessenger* messenger = fl_plugin_registrar_get_messenger(registrar);
   auto* plugin = DESKTOP_SCREEN_RECORDER_PLUGIN(
       g_object_new(desktop_screen_recorder_plugin_get_type(), nullptr));
-  Backend backend = CreateBackend(DisplayServerFor(g_getenv("WAYLAND_DISPLAY")));
   plugin->handler = new ChannelHandler(
       std::make_unique<MainContextDispatcher>(),
       std::make_unique<FlEventSink>(messenger, "desktop_screen_recorder/states"),
-      std::move(backend.monitors), std::move(backend.windows), std::move(backend.audio_devices),
-      std::move(backend.screenshots), std::move(backend.session_factory));
+      CreateBackend(DisplayServerFor(g_getenv("WAYLAND_DISPLAY"))));
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   g_autoptr(FlMethodChannel) channel =

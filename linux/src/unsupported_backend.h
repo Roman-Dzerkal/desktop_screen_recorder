@@ -12,21 +12,34 @@
 
 namespace desktop_screen_recorder {
 
-// Stand-ins for the parts of the Linux backend that do not exist yet. Every
-// call fails with kUnsupportedPlatform.
+// Stand-ins for the parts of the Linux backend that do not exist yet or that
+// the display server does not allow. Every call fails with
+// kUnsupportedPlatform.
 
-[[noreturn]] inline void ThrowUnsupported() {
-  throw RecorderErrorException(ErrorCode::kUnsupportedPlatform, "Not implemented on Linux yet.");
+inline constexpr char kNotImplementedYet[] = "Not implemented on Linux yet.";
+
+[[noreturn]] inline void ThrowUnsupported(const char* reason = kNotImplementedYet) {
+  throw RecorderErrorException(ErrorCode::kUnsupportedPlatform, reason);
 }
 
 class UnsupportedMonitorProvider final : public IMonitorProvider {
  public:
-  std::vector<MonitorInfo> List() const override { ThrowUnsupported(); }
+  // |reason| must be a literal.
+  explicit UnsupportedMonitorProvider(const char* reason = kNotImplementedYet) : reason_(reason) {}
+  std::vector<MonitorInfo> List() const override { ThrowUnsupported(reason_); }
+
+ private:
+  const char* reason_;
 };
 
 class UnsupportedWindowProvider final : public IWindowProvider {
  public:
-  std::vector<WindowInfo> List() const override { ThrowUnsupported(); }
+  // |reason| must be a literal.
+  explicit UnsupportedWindowProvider(const char* reason = kNotImplementedYet) : reason_(reason) {}
+  std::vector<WindowInfo> List() const override { ThrowUnsupported(reason_); }
+
+ private:
+  const char* reason_;
 };
 
 class UnsupportedAudioDeviceProvider final : public IAudioDeviceProvider {

@@ -43,6 +43,10 @@ class MockDesktopScreenRecorderPlatform
   final calls = <String>[];
 
   @override
+  Future<RecorderCapabilities> getCapabilities() async =>
+      const RecorderCapabilities(systemPicker: true);
+
+  @override
   Future<List<AudioDevice>> getAudioDevices() async => const [_microphone];
 
   @override
@@ -140,12 +144,18 @@ void main() {
         const RegionSource(monitorId: 'm', x: 1, y: 2, width: 30, height: 40).toMap(),
         {'type': 'region', 'monitorId': 'm', 'x': 1, 'y': 2, 'width': 30, 'height': 40},
       );
+      expect(
+          const SystemPickerSource().toMap(), {'type': 'systemPicker', 'reuseSelection': false});
+      expect(const SystemPickerSource(reuseSelection: true).toMap(),
+          {'type': 'systemPicker', 'reuseSelection': true});
     });
 
     test('compares by value', () {
       expect(const RegionSource(x: 0, y: 0, width: 2, height: 2),
           const RegionSource(x: 0, y: 0, width: 2, height: 2));
       expect(const WindowSource(1) == const WindowSource(2), isFalse);
+      expect(
+          const SystemPickerSource() == const SystemPickerSource(reuseSelection: true), isFalse);
       expect(const MonitorSource() == const WindowSource(0), isFalse);
     });
   });
@@ -246,7 +256,14 @@ void main() {
       expect(fakePlatform.startCalls, hasLength(1));
     });
 
+    test('startRecording accepts the system picker', () async {
+      const options = RecordingOptions(outputPath: 'a.mp4', source: SystemPickerSource());
+      await recorder.startRecording(options);
+      expect(fakePlatform.startCalls, const [options]);
+    });
+
     test('queries and streams delegate to the platform', () async {
+      expect(await recorder.getCapabilities(), const RecorderCapabilities(systemPicker: true));
       expect(await recorder.getMonitors(), const [_monitor]);
       expect(await recorder.getWindows(), const [_window]);
       expect(await recorder.stopRecording(), _result);

@@ -50,6 +50,7 @@ class DesktopScreenRecorderPlugin : public flutter::Plugin {
  private:
   using Result = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>;
 
+  void HandleGetCapabilities(Result result);
   void HandleGetMonitors(Result result);
   void HandleGetWindows(Result result);
   void HandleGetAudioDevices(Result result);

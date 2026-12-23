@@ -3,10 +3,8 @@
 #include <utility>
 #include <variant>
 
-#include "gst_frame_converter.h"
-#include "linux_recording_session.h"
-#include "openh264_encoder.h"
 #include "randr_monitor_provider.h"
+#include "session_builder.h"
 #include "x11_monitor_capture.h"
 
 namespace desktop_screen_recorder {
@@ -25,14 +23,11 @@ X11SessionFactory::X11SessionFactory(std::shared_ptr<const IMonitorProvider> mon
 
 std::unique_ptr<IRecordingSession> X11SessionFactory::Create(
     const RecordingOptions& options) const {
-  if (options.audio) ThrowNotImplemented("Recording audio");
-  auto capture = std::visit(
-      [&](const auto& target) { return CreateCapture(options, target); }, options.source);
-  const VideoSize source = capture->size();
-  auto processor = std::make_unique<GstFrameConverter>(
-      FitResolution(source.width, source.height, options.resolution));
-  return std::make_unique<LinuxRecordingSession>(std::move(capture), std::move(processor),
-                                                 std::make_unique<OpenH264Encoder>());
+  CheckRecordingOptions(options);
+  return BuildSession(
+      std::visit([&](const auto& target) { return CreateCapture(options, target); },
+                 options.source),
+      options);
 }
 
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(
@@ -51,6 +46,12 @@ std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const Recording
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,
                                                                  const RegionTarget&) const {
   ThrowNotImplemented("Recording a region");
+}
+
+std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,
+                                                                 const SystemPickerTarget&) const {
+  throw RecorderErrorException(ErrorCode::kUnsupportedPlatform,
+                               "The system picker is available only in a Wayland session.");
 }
 
 }  // namespace desktop_screen_recorder

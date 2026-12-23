@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+
 #include "src/recorder_error.h"
 #include "test/video_test_utils.h"
 
@@ -88,6 +90,16 @@ TEST(GstFrameConverterTest, ConvertsARepeatedFrameOnce) {
   EXPECT_EQ(converter.Process(Snapshot(TestFrame(64, 48, kBlack), 1)), first);
   const YuvPicture next = Convert(converter, Snapshot(TestFrame(64, 48, kBlack), 2));
   EXPECT_TRUE(Near(next.At(1, 1), kBlack, 3));
+}
+
+TEST(GstFrameConverterTest, AcceptsFramesOfAnyRate) {
+  for (const auto& [numerator, denominator] : {std::pair{0, 1}, {60, 1}, {30000, 1001}}) {
+    TestFrame frame(64, 48, kOrange);
+    GST_VIDEO_INFO_FPS_N(&frame.info) = numerator;  // 0/1: a screen cast.
+    GST_VIDEO_INFO_FPS_D(&frame.info) = denominator;
+    GstFrameConverter converter({64, 48});
+    EXPECT_TRUE(Near(Convert(converter, Snapshot(frame, 1)).At(30, 20), kOrange, 3));
+  }
 }
 
 TEST(GstFrameConverterTest, RejectsAnEmptyFrame) {

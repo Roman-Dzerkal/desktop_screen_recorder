@@ -7,6 +7,7 @@ import 'src/exceptions/recorder_exception.dart';
 import 'src/models/audio_device.dart';
 import 'src/models/desktop_window.dart';
 import 'src/models/monitor.dart';
+import 'src/models/recorder_capabilities.dart';
 import 'src/models/recording_options.dart';
 import 'src/models/recording_result.dart';
 import 'src/models/screenshot.dart';
@@ -29,6 +30,14 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
   Stream<Object?>? _eventStream;
   Stream<RecordingState>? _states;
   Stream<RecordingResult>? _finishedRecordings;
+
+  @override
+  Future<RecorderCapabilities> getCapabilities() {
+    return _guard(() async {
+      final map = await methodChannel.invokeMapMethod<Object?, Object?>('getCapabilities');
+      return RecorderCapabilities.fromMap(map ?? const {});
+    });
+  }
 
   @override
   Future<List<Monitor>> getMonitors() {

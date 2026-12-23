@@ -1,7 +1,7 @@
 import 'dart:io';
 
-/// Paths of new files: `%USERPROFILE%\<folder>\<prefix>_<timestamp>.<ext>`,
-/// or the temp directory if that folder does not exist.
+/// Paths of new files: `<folder>/<prefix>_<timestamp>.<ext>` in the user's home
+/// directory (`%USERPROFILE%` on Windows, `$HOME` elsewhere), or the temp directory if that folder does not exist.
 abstract final class OutputPaths {
   /// A new video in the Videos folder.
   static String video() => _newPath('Videos', 'recording', 'mp4');
@@ -12,13 +12,14 @@ abstract final class OutputPaths {
   /// [path] with its extension replaced by [extension] (without the dot).
   static String withExtension(String path, String extension) {
     final dot = path.lastIndexOf('.');
-    final slash = path.lastIndexOf(r'\');
+    final slash = path.lastIndexOf(Platform.pathSeparator);
     final base = dot > slash ? path.substring(0, dot) : path;
     return '$base.$extension';
   }
 
   static String _newPath(String folder, String prefix, String extension) {
-    final preferred = Directory('${Platform.environment['USERPROFILE']}\\$folder');
+    final home = Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
+    final preferred = Directory('$home${Platform.pathSeparator}$folder');
     final directory = preferred.existsSync() ? preferred : Directory.systemTemp;
     final timestamp = DateTime.now()
         .toIso8601String()
@@ -26,6 +27,6 @@ abstract final class OutputPaths {
         .first
         .replaceAll(RegExp(r'[-:]'), '')
         .replaceFirst('T', '_');
-    return '${directory.path}\\${prefix}_$timestamp.$extension';
+    return '${directory.path}${Platform.pathSeparator}${prefix}_$timestamp.$extension';
   }
 }

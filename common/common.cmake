@@ -27,6 +27,7 @@ set(DSR_COMMON_SOURCES
   src/bgra_image.h
   src/bitrate_policy.cpp
   src/bitrate_policy.h
+  src/capabilities.h
   src/capture_target.h
   src/clipboard.h
   src/encoder_info.h
