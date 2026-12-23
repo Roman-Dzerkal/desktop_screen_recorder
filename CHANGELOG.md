@@ -1,3 +1,26 @@
+## 0.6.0-dev.1
+
+A preview of Linux support. It records video only: audio and screenshots will follow in 0.6.0. Recording on Windows works as in 0.5.0.
+
+**Linux (preview)**
+
+* Records to MP4 (H.264) at the same frame rates, qualities and resolutions as on Windows, with pause and resume and an optional cursor.
+* X11: records a monitor, chosen with `MonitorSource`.
+* Wayland: the user chooses the monitor or window in the dialog of the system (`SystemPickerSource`). `MonitorSource()` and `RegionSource` without a monitor id open it too.
+* Needs Ubuntu 24.04 or newer, or another distribution with GStreamer 1.24 and PipeWire 1.0. The README lists the packages to install.
+* Not available yet, fails with `unsupportedPlatform`: audio, screenshots, and on X11 windows and regions. `hardwareEncoder` is ignored: the software encoder OpenH264 is used.
+* On Wayland, `getMonitors()`, `getWindows()`, `WindowSource` and sources with a monitor id fail with `unsupportedPlatform`, because an app cannot see the screens and windows there.
+
+**API**
+
+* `getCapabilities()` returns `RecorderCapabilities`: which sources and features work on this system. Use it to decide what to offer to the user.
+* `SystemPickerSource` records what the user chooses in the dialog of the system. With `reuseSelection: true`, the last choice is recorded again without asking. Not available on Windows.
+* New error code `selectionCancelled`: the user closed that dialog. The state returns to `idle`, not to `error`.
+
+**When upgrading**
+
+* `CaptureSource` has a new subclass and `RecorderErrorCode` a new value: an exhaustive `switch` over them needs a new case. Custom `DesktopScreenRecorderPlatform` implementations must implement `getCapabilities()`.
+
 ## 0.5.0
 
 Faster, leak-free recording on Windows: lower CPU use with both encoders and a GPU-only hardware path.
