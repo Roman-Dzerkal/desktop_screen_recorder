@@ -11,12 +11,15 @@ SCShareableContent* GetShareableContent() {
   __block SCShareableContent* content = nil;
   __block NSError* error = nil;
   dispatch_semaphore_t answered = dispatch_semaphore_create(0);
-  [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent* c,
-                                                                 NSError* e) {
-    content = c;
-    error = e;
-    dispatch_semaphore_signal(answered);
-  }];
+  // Minimized and hidden windows too: they are listed and refused later.
+  [SCShareableContent getShareableContentExcludingDesktopWindows:YES
+                                             onScreenWindowsOnly:NO
+                                               completionHandler:^(SCShareableContent* c,
+                                                                   NSError* e) {
+                                                 content = c;
+                                                 error = e;
+                                                 dispatch_semaphore_signal(answered);
+                                               }];
   if (dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) != 0) {
     throw RecorderErrorException(ErrorCode::kCaptureUnavailable,
                                  "ScreenCaptureKit did not list the screen's content in 10 s.");

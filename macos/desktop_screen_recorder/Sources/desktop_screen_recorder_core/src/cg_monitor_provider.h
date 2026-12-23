@@ -30,6 +30,10 @@ std::optional<CGDirectDisplayID> ParseDisplayId(const std::string& id);
 // recording goes on when the screen turns off.
 bool IsDisplayOnline(CGDirectDisplayID display);
 
+// Pixels per point of the display at |point| (global coordinates, points),
+// or of the main display if there is none there; 1 if unknown.
+double PixelScaleAt(CGPoint point);
+
 }  // namespace desktop_screen_recorder
 
 #endif  // DESKTOP_SCREEN_RECORDER_CG_MONITOR_PROVIDER_H_

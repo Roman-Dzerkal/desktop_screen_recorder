@@ -29,6 +29,16 @@ std::string DisplayName(CGDirectDisplayID display) {
   return "";
 }
 
+// Pixels per point of |display|; 0 if unknown.
+double PixelScale(CGDirectDisplayID display) {
+  const CGRect bounds = CGDisplayBounds(display);
+  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
+  if (!mode) return 0;
+  const size_t width = CGDisplayModeGetPixelWidth(mode);
+  CGDisplayModeRelease(mode);
+  return bounds.size.width > 0 ? static_cast<double>(width) / bounds.size.width : 0;
+}
+
 }  // namespace
 
 std::vector<MonitorInfo> CgMonitorProvider::List() const {
@@ -74,6 +84,15 @@ bool IsDisplayOnline(CGDirectDisplayID display) {
   uint32_t count = 0;
   if (CGGetOnlineDisplayList(64, displays, &count) != kCGErrorSuccess) return true;  // Unknown.
   return std::find(displays, displays + count, display) != displays + count;
+}
+
+double PixelScaleAt(CGPoint point) {
+  CGDirectDisplayID display = CGMainDisplayID();
+  uint32_t count = 0;
+  CGGetDisplaysWithPoint(point, 1, &display, &count);
+  if (count == 0) display = CGMainDisplayID();
+  const double scale = PixelScale(display);
+  return scale > 0 ? scale : 1;
 }
 
 }  // namespace desktop_screen_recorder
