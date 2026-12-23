@@ -54,9 +54,13 @@ class ScreenshotServiceTest : public ::testing::Test {
 
 TEST_F(ScreenshotServiceTest, WritesOrReplacesTheFile) {
   const std::string path = dir_.File("снимок");
+  struct Case {
+    ImageFormat format;
+    bool (*check)(const std::vector<uint8_t>&);
+  };
   for (const auto& [format, check] :
-       {std::pair{ImageFormat::kWebp, IsWebp}, {ImageFormat::kJpeg, IsJpeg},
-        {ImageFormat::kPng, IsPng}}) {
+       {Case{ImageFormat::kWebp, IsWebp}, Case{ImageFormat::kJpeg, IsJpeg},
+        Case{ImageFormat::kPng, IsPng}}) {
     const ScreenshotResult result =
         Service().Take({MonitorTarget{}, FileDestination{path}, format, 80});
     EXPECT_EQ(result.path, path);
