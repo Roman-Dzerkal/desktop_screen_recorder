@@ -3,8 +3,8 @@ import 'dart:io';
 /// Paths of new files: `<folder>/<prefix>_<timestamp>.<ext>` in the user's home
 /// directory (`%USERPROFILE%` on Windows, `$HOME` elsewhere), or the temp directory if that folder does not exist.
 abstract final class OutputPaths {
-  /// A new video in the Videos folder.
-  static String video() => _newPath('Videos', 'recording', 'mp4');
+  /// A new video in the Videos folder (Movies on macOS).
+  static String video() => _newPath(Platform.isMacOS ? 'Movies' : 'Videos', 'recording', 'mp4');
 
   /// A new image in the Pictures folder.
   static String image(String extension) => _newPath('Pictures', 'screenshot', extension);

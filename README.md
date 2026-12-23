@@ -3,21 +3,22 @@
 # 🎬 Desktop Screen Recorder
 
 **Native screen recording for Flutter desktop apps.**  
-Capture a Windows or Linux display, configure your recording, and save an MP4 — without bundling FFmpeg.
+Capture a Windows, Linux or macOS display, configure your recording, and save an MP4 — without bundling FFmpeg.
 
 [![pub.dev](https://img.shields.io/pub/v/desktop_screen_recorder?label=pub.dev&logo=dart&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder)
 [![pub points](https://img.shields.io/pub/points/desktop_screen_recorder?label=pub%20points&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder/score)
 [![likes](https://img.shields.io/pub/likes/desktop_screen_recorder?label=likes&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder/score)
 [![Windows](https://img.shields.io/badge/Windows-supported-0078D4?logo=windows&logoColor=white)](#platform-support)
 [![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black)](#platform-support)
+[![macOS](https://img.shields.io/badge/macOS-supported-000000?logo=apple&logoColor=white)](#platform-support)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Contributions welcome](https://img.shields.io/badge/Contributions-welcome-2ea44f)](#contributing)
 
 <br>
 
-<img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows and Linux screen recording">
+<img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows, Linux and macOS screen recording">
 
-<sub>Windows and Linux today · macOS on the roadmap</sub>
+<sub>Windows · Linux · macOS</sub>
 
 </div>
 
@@ -29,10 +30,10 @@ Capture a Windows or Linux display, configure your recording, and save an MP4 �
 |:---:|:---:|:---:|:---:|:---:|
 | Monitor, window or region | MP4 / H.264, software or opt-in hardware | System audio and microphone, optional separate file | PNG, JPEG, WebP or clipboard | FPS, quality, resolution, cursor, border, pause |
 
-**Built on Windows Graphics Capture, Direct3D 11, and Media Foundation; on Linux, on X11, PipeWire, and GStreamer.** No FFmpeg executable or bundled encoder binaries required.
+**Built on Windows Graphics Capture, Direct3D 11, and Media Foundation; on Linux, on X11, PipeWire, and GStreamer; on macOS, on ScreenCaptureKit, VideoToolbox, and AVFoundation.** No FFmpeg executable or bundled encoder binaries required.
 
 > [!IMPORTANT]
-> **v0.6.0 supports Windows and Linux** (X11 and Wayland). macOS is planned. See [what works on each platform](#features-by-platform).
+> **v0.7.0 supports Windows, Linux** (X11 and Wayland) **and macOS** (14 Sonoma or later). See [what works on each platform](#features-by-platform).
 
 ## Contents
 
@@ -65,7 +66,7 @@ The [Flutter example application](example/) lets you pick a monitor, a window or
 
 ```bash
 cd example
-flutter run -d windows   # or: -d linux
+flutter run -d windows   # or: -d linux, -d macos
 ```
 
 *A real demo GIF/video will be added here. No simulated recording footage is presented as a working demo.*
@@ -74,11 +75,11 @@ flutter run -d windows   # or: -d linux
 
 ## Why Desktop Screen Recorder?
 
-- **Native capture.** Uses Windows Graphics Capture and Direct3D 11 on Windows, X11 or PipeWire on Linux, rather than a command-line screen recorder.
+- **Native capture.** Uses Windows Graphics Capture and Direct3D 11 on Windows, X11 or PipeWire on Linux, and ScreenCaptureKit on macOS, rather than a command-line screen recorder.
 - **Pick what to record.** A whole monitor, a single window from `getWindows()`, or a region of a monitor. Closing a recorded window finishes the recording and keeps the file.
 - **Control the output.** Record H.264 video in MP4 at **15, 24, 30, or 60 FPS**, with three quality presets.
 - **Limit the output size.** Scale 4K down to 1080p or 720p with `resolution`.
-- **Choose your encoder.** Software encoding by default, with optional hardware H.264 encoding and software fallback on Windows.
+- **Choose your encoder.** Software encoding by default, with optional hardware H.264 encoding on Windows and macOS.
 - **Customize the capture.** Include or hide the cursor and request capture-border removal on supported Windows versions.
 - **Record audio.** System audio, a microphone, or both mixed into one AAC track in sync with the video, and optionally the same track as a separate `.m4a` or `.wav` file.
 - **Pause and resume.** The paused time is left out of the file; video and audio continue seamlessly.
@@ -107,6 +108,16 @@ sudo apt install libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-d
 sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-pipewire
 ```
+
+#### macOS setup
+
+1. **macOS 14 or later.** In Xcode, set the Runner target's *Minimum Deployments* to 14.0 (`MACOSX_DEPLOYMENT_TARGET = 14.0`). With CocoaPods, also set `platform :osx, '14.0'` in `macos/Podfile`.
+2. **Signing.** macOS ties the Screen Recording permission to the app's signature. Sign the app with your development team; an app signed only ad hoc loses the permission with every build.
+3. **Microphone** (only if you record one). Add `NSMicrophoneUsageDescription` to `macos/Runner/Info.plist`; without it macOS ends the app when the microphone is opened. In a sandboxed app, also add `com.apple.security.device.audio-input` to `DebugProfile.entitlements` and `Release.entitlements`.
+4. **Output files in a sandboxed app.** Write where the app may: its container, the Movies or Pictures folder with `com.apple.security.assets.movies.read-write` or `com.apple.security.assets.pictures.read-write`, or files the user chose with `com.apple.security.files.user-selected.read-write`. Other paths fail with `fileAccessDenied`.
+5. **Screen Recording permission** at run time: see [Screen Recording permission](#screen-recording-permission-macos).
+
+The [example app](example/macos/Runner/) has all of these.
 
 ### 2. Record a monitor
 
@@ -153,7 +164,9 @@ Future<void> recordScreen() async {
 
 > `outputPath` must point to a writable destination. The example above assumes `C:\Videos` already exists. In a real application, choose an appropriate output directory.
 
-> **On Linux,** use a path such as `/home/me/Videos/recording.mp4`. In a Wayland session, leave out `getMonitors()` and use the [system dialog](#system-dialog-linux-wayland).
+> **On Linux,** use a path such as `/home/me/Videos/recording.mp4`. In a Wayland session, leave out `getMonitors()` and use the [system dialog](#system-dialog-linux-wayland-and-macos).
+
+> **On macOS,** use a path such as `/Users/me/Movies/recording.mp4`, and make sure the app has the [Screen Recording permission](#screen-recording-permission-macos) first.
 
 `stopRecording()` returns after the MP4 has been finalized, with the file path, duration, dimensions, and the H.264 encoder that was used (`result.encoder`).
 
@@ -164,13 +177,13 @@ Future<void> recordScreen() async {
 | Option | Purpose | Values / behavior |
 |---|---|---|
 | `outputPath` | Destination MP4 file | Writable file path |
-| `source` | What to record | `MonitorSource(monitorId:)` (default: primary monitor), `WindowSource(windowId)`, `RegionSource(monitorId:, x:, y:, width:, height:)`, `SystemPickerSource(reuseSelection:)` (Linux, Wayland) |
+| `source` | What to record | `MonitorSource(monitorId:)` (default: primary monitor), `WindowSource(windowId)`, `RegionSource(monitorId:, x:, y:, width:, height:)`, `SystemPickerSource(reuseSelection:)` (Linux on Wayland, macOS) |
 | `fps` | Output frame rate | `15`, `24`, `30`, `60` |
 | `quality` | Video bitrate preset | `VideoQuality.low`, `.medium` (default), `.high` |
 | `resolution` | Maximum video size | `VideoResolution.original` (default), `.p720`, `.p1080`, `.p1440`, `.p2160`; keeps aspect ratio, never upscales |
 | `showCursor` | Include mouse pointer | `true` / `false`; on Windows needs Windows 10 2004+ |
-| `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11; no effect on Linux |
-| `hardwareEncoder` | Request hardware H.264 | `false` by default; uses the GPU's H.264 encoder, falls back to software; `RecordingResult.encoder` tells which was used; ignored on Linux |
+| `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11; no effect on Linux and macOS |
+| `hardwareEncoder` | Request hardware H.264 | `false` by default; uses the GPU's H.264 encoder, falls back to software; `RecordingResult.encoder` tells which was used; ignored on Linux; recommended on macOS |
 | `audio` | Audio track | `null` (default: no audio) or `AudioOptions(systemAudio:, microphone:, separateAudioPath:)` |
 
 At **1080p / 30 FPS**, the current quality presets target approximately **5 / 9 / 16 Mbit/s** (low / medium / high). Actual file sizes depend on content and recording duration.
@@ -191,7 +204,7 @@ The monitor list includes display names, positions, and dimensions. The primary 
 
 ```dart
 final windows = await recorder.getWindows();
-final notepad = windows.firstWhere((w) => w.processName == 'notepad.exe'); // Linux: no '.exe'.
+final notepad = windows.firstWhere((w) => w.processName == 'notepad.exe'); // Linux: no '.exe'; macOS: e.g. 'TextEdit'.
 await recorder.startRecording(
   RecordingOptions(outputPath: path, source: WindowSource(notepad.id)),
 );
@@ -207,9 +220,9 @@ await recorder.startRecording(
 
 A window keeps the video size it had at the start; when it is resized, its content is scaled to fit with black bars. If the window is closed (or a recorded monitor is disconnected), the recording finishes on its own: the file is saved and `finishedRecordings` emits a result with `endReason: RecordingEndReason.sourceClosed`.
 
-### System dialog (Linux, Wayland)
+### System dialog (Linux Wayland and macOS)
 
-In a Wayland session an app cannot list monitors and windows. The user chooses what to record in a dialog of the system:
+In a Wayland session an app cannot list monitors and windows; on macOS it may let the user choose instead. The user chooses what to record in a dialog of the system:
 
 ```dart
 final capabilities = await recorder.getCapabilities();
@@ -230,7 +243,10 @@ try {
 }
 ```
 
-`startRecording()` completes after the user has chosen. With `reuseSelection: true` the last choice is recorded again without asking, as long as it is available. `MonitorSource()` and `RegionSource` without a monitor id open the dialog too, for monitors only; sources with an id fail with `unsupportedPlatform`.
+`startRecording()` completes after the user has chosen. With `reuseSelection: true` the last choice is recorded again without asking, as long as it is available.
+
+- **Wayland:** `MonitorSource()` and `RegionSource` without a monitor id open the dialog too, for monitors only; sources with an id fail with `unsupportedPlatform`. The choice is remembered after the app is closed.
+- **macOS:** the dialog is the system's content picker. It needs no Screen Recording permission (system audio does). The choice is remembered only while the app runs.
 
 ### Audio
 
@@ -255,6 +271,8 @@ System audio and the microphone are mixed into one AAC track (48 kHz stereo; 96,
 
 A microphone chosen with `MicrophoneSource.device` is never replaced by another one: while it is unplugged, silence is recorded.
 
+On macOS, system audio needs the Screen Recording permission, also with `SystemPickerSource`, and a microphone needs the Microphone permission (see [macOS setup](#macos-setup)); without it, `startRecording()` fails with `audioUnavailable`.
+
 ### Pause and resume
 
 ```dart
@@ -278,7 +296,7 @@ final shot = await recorder.takeScreenshot(
 );
 print('${shot.path}: ${shot.width}x${shot.height}');
 
-// Or to the clipboard (pasted as PNG or, on Windows, as a bitmap).
+// Or to the clipboard (pasted as PNG; also as a bitmap on Windows and TIFF on macOS).
 await recorder.takeScreenshot(
   const ScreenshotOptions(destination: ScreenshotDestination.clipboard()),
 );
@@ -286,9 +304,25 @@ await recorder.takeScreenshot(
 
 Screenshots take the same sources as recordings, plus `showCursor` and `resolution`. They are not available while a recording is running or paused.
 
+### Screen Recording permission (macOS)
+
+On macOS the app needs the **Screen Recording** permission (System Settings > Privacy & Security > Screen & System Audio Recording) for everything but `SystemPickerSource`. Without it, recordings and screenshots fail with `RecorderErrorCode.permissionDenied`.
+
+```dart
+if (!await recorder.hasScreenRecordingPermission()) {
+  // Shows the system's dialog the first time; afterwards it only checks.
+  final granted = await recorder.requestScreenRecordingPermission();
+  if (!granted) {
+    // Ask the user to switch the app on in System Settings, then check again.
+  }
+}
+```
+
+The dialog sends the user to System Settings, so the first answer is usually `false`. Once the user has switched the app on, recording works without a restart. On Windows and Linux both methods return `true`.
+
 ### Recording states & errors
 
-The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, `captureUnavailable`, `audioDeviceNotFound`, `audioUnavailable`, `notPaused`, `invalidImageFormat`, `selectionCancelled`, and `unsupportedPlatform`.
+The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, `captureUnavailable`, `audioDeviceNotFound`, `audioUnavailable`, `notPaused`, `invalidImageFormat`, `selectionCancelled`, `permissionDenied` (macOS), and `unsupportedPlatform`.
 
 ---
 
@@ -298,28 +332,29 @@ The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping
 |---|---|---|
 | **Windows** | ✅ Available | Windows 10 version 1903+; feature availability varies by Windows version |
 | **Linux** | ✅ Available | X11 and Wayland; Ubuntu 24.04+, or another distribution with GStreamer 1.24 and PipeWire 1.0 |
-| **macOS** | 🗓️ Planned | Native implementation not yet available |
+| **macOS** | ✅ Available | macOS 14 (Sonoma) or later; Apple silicon and Intel |
 
 ### Features by platform
 
 | Feature | Windows | Linux (X11) | Linux (Wayland) | macOS |
 | :--- | :---: | :---: | :---: | :---: |
-| Record a monitor | ✔️ | ✔️ | ✔️ ¹ | ❌ |
-| Record a window | ✔️ | ✔️ | ✔️ ¹ | ❌ |
-| Record a region of a monitor | ✔️ | ✔️ | ✔️ ¹ | ❌ |
-| List monitors and windows | ✔️ | ✔️ | ❌ | ❌ |
-| Choose the source in a system dialog | ❌ | ❌ | ✔️ | ❌ |
-| Frame rate, quality and resolution | ✔️ | ✔️ | ✔️ | ❌ |
-| Show or hide the cursor | ✔️ | ✔️ | ✔️ | ❌ |
-| Hide the capture border | ✔️ ² | — | — | ❌ |
-| Pause and resume | ✔️ | ✔️ | ✔️ | ❌ |
-| System audio and microphone | ✔️ | ✔️ | ✔️ | ❌ |
-| Separate audio file | ✔️ | ✔️ | ✔️ | ❌ |
-| Screenshots | ✔️ | ✔️ | ✔️ ¹ | ❌ |
-| Hardware H.264 encoder | ✔️ | ❌ | ❌ | ❌ |
+| Record a monitor | ✔️ | ✔️ | ✔️ ¹ | ✔️ |
+| Record a window | ✔️ | ✔️ | ✔️ ¹ | ✔️ |
+| Record a region of a monitor | ✔️ | ✔️ | ✔️ ¹ | ✔️ |
+| List monitors and windows | ✔️ | ✔️ | ❌ | ✔️ |
+| Choose the source in a system dialog | ❌ | ❌ | ✔️ | ✔️ |
+| Frame rate, quality and resolution | ✔️ | ✔️ | ✔️ | ✔️ |
+| Show or hide the cursor | ✔️ | ✔️ | ✔️ | ✔️ |
+| Hide the capture border | ✔️ ² | — | — | — |
+| Pause and resume | ✔️ | ✔️ | ✔️ | ✔️ |
+| System audio and microphone | ✔️ | ✔️ | ✔️ | ✔️ |
+| Separate audio file | ✔️ | ✔️ | ✔️ | ✔️ |
+| Screenshots | ✔️ | ✔️ | ✔️ ¹ | ✔️ |
+| Hardware H.264 encoder | ✔️ | ❌ | ❌ | ✔️ ³ |
 
 ¹ The user chooses the monitor or window in the system dialog; an app cannot choose one itself.<br>
-² Windows 11. "—" means that the plugin draws no border there.
+² Windows 11. "—" means that the plugin draws no border there (macOS shows its own recording indicator in the menu bar).<br>
+³ Up to 4K (3840x2160) on the Macs tested; larger videos are encoded in software, which `RecordingResult.encoder` reports.
 
 Call `getCapabilities()` to get this information at run time. What a platform does not support fails with `RecorderErrorCode.unsupportedPlatform`; only `hardwareEncoder` is ignored on Linux.
 
@@ -355,6 +390,19 @@ CPU use at 1080p, 60 FPS (15 s recordings on an RTX 3050 laptop, % of one core):
 
 The plugin takes the picture from the X server (X11) or, in a Wayland session, from PipeWire through the screen cast portal of the desktop. GStreamer crops, scales and converts the frames on the CPU, encodes them with OpenH264 and writes the MP4 file. Audio is captured from PipeWire or PulseAudio, aligned to the video timeline, mixed and encoded to AAC. Screenshots are encoded with GStreamer (PNG, JPEG) and libwebp (WebP).
 
+### macOS
+
+ScreenCaptureKit captures the monitor, window or region and scales it in the window server; the frames go to VideoToolbox without a copy, and AVFoundation writes the MP4. System audio comes from ScreenCaptureKit, a microphone from AVFoundation; both are aligned to the video timeline, mixed and encoded to AAC. Screenshots are taken with ScreenCaptureKit and encoded with ImageIO (PNG, JPEG) and libwebp (WebP).
+
+CPU use at 1080p (15 s recordings on a Mac mini M4, % of one core, including the system's encoder process):
+
+| Encoder | 15 FPS | 30 FPS | 60 FPS | 60 FPS scaled to 720p |
+|---|---|---|---|---|
+| Software (default) | ~66% | ~72% | ~122% | ~98% |
+| Hardware (`hardwareEncoder: true`, recommended) | ~8% | ~9% | ~8% | — |
+
+Memory while recording: ~85–95 MB. System audio and a microphone add a few percent.
+
 ---
 
 ## Known Limitations
@@ -375,7 +423,8 @@ This is an early-stage native recording library. Please review these constraints
 - **Hardware encoding is tested on NVIDIA only.** AMD and Intel encoders are used through the same Media Foundation interface and should work; if one cannot be used, the recording falls back to the software encoder (check `RecordingResult.encoder`).
 - **Bitrate is an average**, not a strict per-second limit; very short clips may be larger than expected.
 - **On Windows, each new window costs about one OS handle** for the life of the process (a Windows Graphics Capture limitation). Recording the same window again costs nothing.
-- **A minimized window** produces no new frames; the video repeats its last frame until it is restored.
+- **A minimized window** produces no new frames; the video repeats its last frame until it is restored. On macOS a window that is minimized, hidden or on another Space cannot be recorded or captured from the start (`captureUnavailable`), and `getWindows()` marks all of them `isMinimized`.
+- **On macOS,** the Screen Recording permission is tied to the app's signature. A build signed only ad hoc (no development team) gets a new signature with every build and loses the permission: sign it with your team. Other Mac limits: `reuseSelection` lasts only while the app runs; the hardware encoder takes up to 4K; the default microphone is the one at the start of the recording; system audio includes the app's own sound.
 
 The recorder maintains a constant output frame rate by repeating the last frame when the display is static and skipping frames if the encoder falls behind.
 
@@ -384,6 +433,12 @@ The recorder maintains a constant output frame rate by repeating the last frame 
 ## Migration
 
 Upgrading over several versions? Follow every step from your version up to the new one. All changes are listed in the [changelog](CHANGELOG.md).
+
+### From 0.6.x to 0.7.0
+
+Only an exhaustive `switch` over `RecorderErrorCode` needs a new case: `permissionDenied`. Custom `DesktopScreenRecorderPlatform` implementations must also implement `hasScreenRecordingPermission()` and `requestScreenRecordingPermission()`.
+
+To build for macOS, follow [macOS setup](#macos-setup).
 
 ### From 0.5.0 to 0.6.0
 
@@ -447,7 +502,7 @@ await recorder.startRecording(
 | Zero-copy GPU encoding | ✅ |
 | Linux backend (X11 and Wayland) | ✅ |
 | Hardware H.264 encoding on Linux | Planned |
-| macOS backend | Planned |
+| macOS backend | ✅ |
 
 The roadmap is directional and may change as the project evolves.
 
@@ -461,13 +516,15 @@ The roadmap is directional and may change as the project evolves.
 
 **Linux:** Ubuntu 24.04 or later, Flutter with its Linux desktop requirements, and the packages from [Install](#1-install).
 
+**macOS:** macOS 14 or later and Xcode. To keep the Screen Recording permission between builds of the example, sign it with your team: copy `example/macos/Runner/Configs/Signing.local.xcconfig.example` to `Signing.local.xcconfig` and fill it in (the file is not committed).
+
 ### Run the example
 
 ```bash
 git clone https://github.com/Roman-Dzerkal/desktop_screen_recorder.git
 cd desktop_screen_recorder/example
 flutter pub get
-flutter run -d windows   # or: -d linux
+flutter run -d windows   # or: -d linux, -d macos
 ```
 
 ### Run tests
@@ -479,6 +536,9 @@ flutter test
 # Real-screen integration tests (from example/)
 cd example
 flutter test integration_test -d windows
+
+# On macOS (the example app needs the Screen Recording permission)
+flutter test integration_test -d macos
 
 # On Linux, on a virtual screen (needs Xvfb, openbox and pulseaudio)
 DSR_TEST_WM=openbox ../linux/test/run_tests.sh flutter test integration_test -d linux
@@ -492,7 +552,7 @@ Native Google Test coverage and repeated-recording stress tests are also part of
 
 **I'm open to collaboration!** 🤝
 
-If you work with Flutter, Dart, C++, Windows or Linux APIs, graphics capture, video encoding, or desktop tooling, I'd love to hear your ideas.
+If you work with Flutter, Dart, C++, Objective-C, Windows, Linux or macOS APIs, graphics capture, video encoding, or desktop tooling, I'd love to hear your ideas.
 
 Contributions are welcome in native backends, performance, API design, testing, documentation, and platform support.
 

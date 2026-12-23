@@ -1,3 +1,26 @@
+## 0.7.0
+
+macOS support, from macOS 14 (Sonoma). Recording on Windows and Linux works as in 0.6.0.
+
+**macOS**
+
+* Records a monitor, a window or a region of a monitor to MP4 (H.264) at the same frame rates, qualities and resolutions as on Windows and Linux, with pause and resume and an optional cursor. `getMonitors()` and `getWindows()` list them. A covered window is recorded too.
+* `SystemPickerSource` records what the user chooses in the system's content picker. It needs no Screen Recording permission. With `reuseSelection: true` the last choice is reused while the app runs.
+* Audio: system audio, a microphone, or both mixed into one AAC track, and optionally a separate `.m4a` or `.wav` file. A microphone chosen by id is never replaced by another one: while it is unplugged, silence is recorded.
+* Screenshots to PNG, JPEG, WebP or the clipboard (PNG and TIFF).
+* `hardwareEncoder: true` uses the hardware H.264 encoder of the Mac (VideoToolbox); `false` uses Apple's software encoder. The hardware encoder takes up to 4K: larger videos are encoded in software, and `RecordingResult.encoder` says so.
+* The app needs the Screen Recording permission, and for a microphone `NSMicrophoneUsageDescription` (and the `com.apple.security.device.audio-input` entitlement in a sandboxed app). The README describes the setup.
+* Builds with Swift Package Manager and CocoaPods.
+
+**API**
+
+* `hasScreenRecordingPermission()` and `requestScreenRecordingPermission()`: whether the app may record the screen, and asking the user for it. On Windows and Linux they always return `true`.
+* New error code `permissionDenied`: the app has no Screen Recording permission (macOS).
+
+**When upgrading from 0.6.x**
+
+* `RecorderErrorCode` has a new value: an exhaustive `switch` over it needs a new case. Custom `DesktopScreenRecorderPlatform` implementations must implement the two permission methods.
+
 ## 0.6.1
 
 * New README banner showing Windows and Linux support. No code changes.
