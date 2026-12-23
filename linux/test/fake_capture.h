@@ -10,7 +10,7 @@
 
 #include "src/capture_source.h"
 #include "src/frame_processor.h"
-#include "src/video_encoder.h"
+#include "src/media_encoder.h"
 #include "test/video_test_utils.h"
 
 namespace desktop_screen_recorder {
@@ -69,6 +69,7 @@ struct FakeEncoderControl {
   std::optional<RecorderError> write_error;
   std::chrono::milliseconds write_time{0};
   int finalized = 0;
+  int64_t audio_frames = 0;
 
   size_t Count() {
     std::lock_guard lock(mutex);
@@ -76,7 +77,7 @@ struct FakeEncoderControl {
   }
 };
 
-class FakeEncoder final : public IVideoEncoder {
+class FakeEncoder final : public IMediaEncoder {
  public:
   explicit FakeEncoder(FakeEncoderControl* control) : control_(control) {}
 
@@ -89,6 +90,9 @@ class FakeEncoder final : public IVideoEncoder {
     std::lock_guard lock(control_->mutex);
     if (control_->write_error) throw RecorderErrorException(*control_->write_error);
     control_->frames.push_back({timestamp, duration});
+  }
+  void WriteAudio(const float*, uint32_t frames, int64_t) override {
+    control_->audio_frames += frames;
   }
   void Finalize() override { ++control_->finalized; }
   EncoderInfo info() const override { return {false, "fake"}; }

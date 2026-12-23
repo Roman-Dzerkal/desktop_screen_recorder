@@ -4,6 +4,7 @@
 
 #include <thread>
 
+#include "test/fake_audio_source.h"
 #include "test/fake_screen_cast.h"
 #include "test/temp_dir.h"
 #include "test/video_test_utils.h"
@@ -35,9 +36,16 @@ class WaylandSessionFactoryTest : public ::testing::Test {
   }
 
   FakeScreenCast cast_;
+  std::optional<RecorderError> audio_error_;
   std::shared_ptr<FakeTokenStore> tokens_ = std::make_shared<FakeTokenStore>();
   WaylandSessionFactory factory_{std::make_shared<FakeScreenCastPortal>(&cast_),
-                                 std::make_shared<FakeStreamSource>(&cast_), tokens_};
+                                 std::make_shared<FakeStreamSource>(&cast_), tokens_,
+                                 [this](const AudioCaptureOptions&) {
+                                   if (audio_error_) throw RecorderErrorException(*audio_error_);
+                                   std::vector<std::unique_ptr<IAudioSource>> sources;
+                                   sources.push_back(std::make_unique<FakeAudioSource>());
+                                   return sources;
+                                 }};
 };
 
 }  // namespace
@@ -123,8 +131,11 @@ TEST_F(WaylandSessionFactoryTest, SourcesWithAnIdAreUnsupportedWithoutADialog) {
 
 TEST_F(WaylandSessionFactoryTest, FailsBeforeTheDialogWhenItCannotRecord) {
   RecordingOptions options = Options(SystemPickerTarget{});
-  options.audio.emplace();
-  EXPECT_EQ(CreateError(options), ErrorCode::kUnsupportedPlatform);
+  options.audio = AudioCaptureOptions{true, std::nullopt, "sound.mp3"};
+  EXPECT_EQ(CreateError(options), ErrorCode::kInvalidOutputPath);
+  options.audio->separate_audio_path.clear();
+  audio_error_ = RecorderError{ErrorCode::kAudioDeviceNotFound, "", std::nullopt};
+  EXPECT_EQ(CreateError(options), ErrorCode::kAudioDeviceNotFound);
   cast_.stream_error = RecorderError{ErrorCode::kCaptureUnavailable, "", std::nullopt};
   EXPECT_EQ(CreateError(Options(SystemPickerTarget{})), ErrorCode::kCaptureUnavailable);
   EXPECT_TRUE(cast_.requests.empty());

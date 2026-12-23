@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <string>
+#include <vector>
 
 #include "gst_frame_converter.h"
 #include "output_file.h"
@@ -19,7 +20,6 @@ constexpr const char* kPluginsBad = "gstreamer1.0-plugins-bad";
 
 // Frames waiting for the encoder. Few: they are what a stop has to wait for.
 constexpr uint64_t kMaxQueuedFrames = 3;
-constexpr auto kFinalizeTimeout = 60s;
 
 // H.264 level 5.2, the highest one OpenH264 supports: macroblocks of 16x16.
 constexpr uint32_t kMaxMacroblocks = 36864;
@@ -104,17 +104,28 @@ void OpenH264Encoder::Open(const VideoEncoderConfig& config) {
   GstElementPtr encoder = MakeEncoder(config.bitrate, config.fps);
   GstElementPtr parser = MakeGstElement("h264parse", kPluginsBad, ErrorCode::kEncoderUnavailable);
   GstElementPtr muxer = MakeGstElement("mp4mux", kPluginsGood, ErrorCode::kEncoderUnavailable);
-  GstElementPtr sink = MakeGstElement("filesink", kCore, ErrorCode::kEncoderUnavailable);
-  g_object_set(sink.get(), "location", config.output_path.c_str(), "sync", FALSE, "async", FALSE,
-               nullptr);
+  GstElementPtr sink = MakeFileSink(config.output_path);
+  std::vector<GstElement*> elements{source_.get(), encoder.get(), parser.get()};
+  GstElementPtr queue;
+  if (config.audio) {
+    audio_.emplace(AudioTrack::Aac(*config.audio));
+    // The audio is written later than the video of the same moment, so the
+    // muxer waits for it. Encoded frames wait here instead of blocking the
+    // encoder.
+    queue = MakeGstElement("queue", kCore, ErrorCode::kEncoderUnavailable);
+    g_object_set(queue.get(), "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time",
+                 guint64{0}, nullptr);
+    elements.push_back(queue.get());
+  }
 
   CreateOutputFile(config.output_path);
   // After an error nobody takes frames from the source any more: ending the
   // stream wakes up a WriteFrame() that waits for space.
   pipeline_ = std::make_unique<GstPipeline>(
-      std::initializer_list<GstElement*>{source_.get(), encoder.get(), parser.get(), muxer.get(),
-                                         sink.get()},
+      std::initializer_list<GstElement*>{muxer.get(), sink.get()},
       [source = source_.get()](const RecorderError&) { EndStream(source); });
+  pipeline_->AddBranch(elements, muxer.get());
+  if (audio_) audio_->AddTo(*pipeline_, muxer.get());
   pipeline_->Play();
 }
 
@@ -124,26 +135,17 @@ void OpenH264Encoder::WriteFrame(GstBuffer* frame, int64_t timestamp_hns, int64_
   GST_BUFFER_PTS(timed) = ToGst(timestamp_hns);
   GST_BUFFER_DTS(timed) = GST_CLOCK_TIME_NONE;
   GST_BUFFER_DURATION(timed) = ToGst(duration_hns);
-  const GstFlowReturn flow = gst_app_src_push_buffer(GST_APP_SRC(source_.get()), timed);
-  if (const auto error = pipeline_->error()) throw RecorderErrorException(*error);
-  if (flow != GST_FLOW_OK) {
-    throw RecorderErrorException(ErrorCode::kRecordingFailed,
-                                 std::string("The encoder did not accept a frame: ") +
-                                     gst_flow_get_name(flow) + ".");
-  }
+  pipeline_->CheckFlow(gst_app_src_push_buffer(GST_APP_SRC(source_.get()), timed), "video");
+}
+
+void OpenH264Encoder::WriteAudio(const float* samples, uint32_t frames, int64_t) {
+  audio_->Write(*pipeline_, samples, frames);
 }
 
 void OpenH264Encoder::Finalize() {
   EndStream(source_.get());
-  const bool ended = pipeline_->WaitForEnd(kFinalizeTimeout);
-  pipeline_->Stop();
-  if (const auto error = pipeline_->error()) {
-    throw RecorderErrorException(ErrorCode::kFinalizationFailed, error->message, error->hresult);
-  }
-  if (!ended) {
-    throw RecorderErrorException(ErrorCode::kFinalizationFailed,
-                                 "The video file was not completed in time.");
-  }
+  if (audio_) audio_->End();
+  pipeline_->Finish("video");
 }
 
 }  // namespace desktop_screen_recorder

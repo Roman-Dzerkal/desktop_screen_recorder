@@ -5,7 +5,6 @@
 
 #include "region_capture.h"
 #include "screen_cast_capture.h"
-#include "session_builder.h"
 
 namespace desktop_screen_recorder {
 
@@ -22,18 +21,22 @@ namespace {
 
 WaylandSessionFactory::WaylandSessionFactory(std::shared_ptr<IScreenCastPortal> portal,
                                              std::shared_ptr<const IStreamSource> streams,
-                                             std::shared_ptr<IRestoreTokenStore> tokens)
-    : portal_(std::move(portal)), streams_(std::move(streams)), tokens_(std::move(tokens)) {}
+                                             std::shared_ptr<IRestoreTokenStore> tokens,
+                                             AudioSourceFactory audio)
+    : portal_(std::move(portal)),
+      streams_(std::move(streams)),
+      tokens_(std::move(tokens)),
+      audio_(std::move(audio)) {}
 
 std::unique_ptr<IRecordingSession> WaylandSessionFactory::Create(
     const RecordingOptions& options) const {
   // Everything that can fail without the user, before the dialog opens.
-  CheckRecordingOptions(options);
+  SessionAudio audio = BuildAudio(options, audio_);
   streams_->EnsureAvailable();
   return BuildSession(
       std::visit([&](const auto& target) { return CreateCapture(options, target); },
                  options.source),
-      options);
+      std::move(audio), options);
 }
 
 std::unique_ptr<ICaptureSource> WaylandSessionFactory::CreateCapture(

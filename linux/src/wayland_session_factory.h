@@ -7,6 +7,7 @@
 #include "recording_session_interface.h"
 #include "restore_token_store.h"
 #include "screen_cast.h"
+#include "session_builder.h"
 #include "stream_source.h"
 
 namespace desktop_screen_recorder {
@@ -17,7 +18,7 @@ class WaylandSessionFactory {
  public:
   WaylandSessionFactory(std::shared_ptr<IScreenCastPortal> portal,
                         std::shared_ptr<const IStreamSource> streams,
-                        std::shared_ptr<IRestoreTokenStore> tokens);
+                        std::shared_ptr<IRestoreTokenStore> tokens, AudioSourceFactory audio);
 
   // Blocks while the dialog is open. Throws RecorderErrorException, e.g.
   // kSelectionCancelled, or kUnsupportedPlatform for a source with an id.
@@ -36,6 +37,7 @@ class WaylandSessionFactory {
   std::shared_ptr<IScreenCastPortal> portal_;
   std::shared_ptr<const IStreamSource> streams_;
   std::shared_ptr<IRestoreTokenStore> tokens_;
+  AudioSourceFactory audio_;
 };
 
 }  // namespace desktop_screen_recorder

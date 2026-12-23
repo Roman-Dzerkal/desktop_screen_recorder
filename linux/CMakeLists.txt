@@ -17,6 +17,10 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/../common/webp.cmake")
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
   ${DSR_COMMON_SOURCES}
+  "src/arrival_clock.cc"
+  "src/arrival_clock.h"
+  "src/audio_track.cc"
+  "src/audio_track.h"
   "src/backend.cc"
   "src/backend.h"
   "src/capture_source.h"
@@ -35,6 +39,8 @@ list(APPEND PLUGIN_SOURCES
   "src/fl_event_sink.cc"
   "src/fl_event_sink.h"
   "src/frame_processor.h"
+  "src/gst_audio_file_writer.cc"
+  "src/gst_audio_file_writer.h"
   "src/gst_frame_converter.cc"
   "src/gst_frame_converter.h"
   "src/gst_pipeline.cc"
@@ -47,6 +53,7 @@ list(APPEND PLUGIN_SOURCES
   "src/main_context_dispatcher.cc"
   "src/main_context_dispatcher.h"
   "src/media_clock.h"
+  "src/media_encoder.h"
   "src/monitor_provider.cc"
   "src/monitor_provider.h"
   "src/openh264_encoder.cc"
@@ -56,6 +63,12 @@ list(APPEND PLUGIN_SOURCES
   "src/platform_types.h"
   "src/polled_capture.cc"
   "src/polled_capture.h"
+  "src/pulse_audio_device_provider.cc"
+  "src/pulse_audio_device_provider.h"
+  "src/pulse_audio_source.cc"
+  "src/pulse_audio_source.h"
+  "src/pulse_audio_sources.cc"
+  "src/pulse_audio_sources.h"
   "src/randr_monitor_provider.cc"
   "src/randr_monitor_provider.h"
   "src/region_capture.cc"
@@ -195,6 +208,9 @@ add_executable(${TEST_RUNNER}
   ${DSR_COMMON_TEST_SOURCES}
   test/acceptance_test.cc
   test/acceptance_utils.h
+  test/arrival_clock_test.cc
+  test/audio_test_utils.cc
+  test/audio_test_utils.h
   test/capture_probe.h
   test/channel_handler_test.cc
   test/cursor_overlay_test.cc
@@ -205,11 +221,13 @@ add_executable(${TEST_RUNNER}
   test/fake_portal.h
   test/fake_providers.h
   test/fake_screen_cast.h
+  test/gst_audio_file_writer_test.cc
   test/gst_frame_converter_test.cc
   test/linux_recording_session_test.cc
   test/main_context_dispatcher_test.cc
   test/openh264_encoder_test.cc
   test/output_file_test.cc
+  test/pulse_audio_test.cc
   test/region_capture_test.cc
   test/restore_token_store_test.cc
   test/screen_cast_capture_test.cc

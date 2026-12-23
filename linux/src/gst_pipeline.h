@@ -9,6 +9,8 @@
 #include <initializer_list>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "gst_ptr.h"
 #include "recorder_error.h"
@@ -23,6 +25,9 @@ void EnsureGStreamerStarted();
 // If it is not installed, throws |missing| with a message naming both.
 GstElementPtr MakeGstElement(const char* factory, const char* package, ErrorCode missing);
 
+// Creates an element that writes the file at |path| as fast as it gets data.
+GstElementPtr MakeFileSink(const std::string& path);
+
 // A running GStreamer pipeline. Watches the bus without a main loop.
 class GstPipeline {
  public:
@@ -36,6 +41,11 @@ class GstPipeline {
   GstPipeline(const GstPipeline&) = delete;
   GstPipeline& operator=(const GstPipeline&) = delete;
 
+  // Adds linked |elements| whose last one is linked to |target|, e.g. a muxer
+  // that is already part of the pipeline. Call it before Play(). Throws
+  // RecorderErrorException(kRecordingFailed).
+  void AddBranch(const std::vector<GstElement*>& elements, GstElement* target);
+
   // Throws RecorderErrorException(kRecordingFailed).
   void Play();
 
@@ -46,10 +56,19 @@ class GstPipeline {
   // The first error, if any.
   std::optional<RecorderError> error() const;
 
+  // Throws the error of the pipeline, or kRecordingFailed if |flow|, the result
+  // of pushing |what| into it, is a failure.
+  void CheckFlow(GstFlowReturn flow, const char* what) const;
+
   // Waits for the end of the stream or an error. Returns false on timeout.
   bool WaitForEnd(std::chrono::milliseconds timeout);
 
+  // Waits until the |what| file is complete, after all sources have ended, and
+  // stops. Throws RecorderErrorException(kFinalizationFailed).
+  void Finish(const char* what);
+
  private:
+  void Add(GstElement* element, GstElement* previous);
   static GstBusSyncReply OnMessage(GstBus* bus, GstMessage* message, gpointer self);
 
   GstElementPtr pipeline_;

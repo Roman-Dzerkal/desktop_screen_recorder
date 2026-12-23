@@ -30,7 +30,7 @@ class WaylandAcceptance : public ::testing::Test {
     recorder_.emplace([factory = WaylandSessionFactory(
                            std::make_shared<ScreenCastPortal>(),
                            std::make_shared<const PipeWireStreamSource>(),
-                           std::make_shared<FileRestoreTokenStore>(token))](
+                           std::make_shared<FileRestoreTokenStore>(token), nullptr)](
                           const RecordingOptions& options) { return factory.Create(options); });
   }
 
