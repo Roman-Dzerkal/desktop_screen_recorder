@@ -7,10 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a Flutter desktop plugin (`desktop_screen_recorder`, Windows/Linux/macOS) reconstructed from the pub.dev v0.0.1 archive (git tag `v0.0.1`). See [RECOVERY.md](RECOVERY.md):
 
 - **Windows:** v0.1.0 (Windows MVP) is done: the primary monitor is recorded to an H.264/MP4 file end to end from Flutter. README "Features" and "Known limitations" describe exactly what 0.1.0 does; keep them in sync with the code.
-- **Linux:** v0.6.0. X11: monitors, windows and regions; Wayland: whatever the user picks in the system dialog. System audio, microphone and screenshots work on both. No hardware encoder until 0.8.0. See "Linux design". Not tested on a real X11 desktop, only on virtual screens.
+- **Linux:** v0.6.0. X11: monitors, windows and regions; Wayland: whatever the user picks in the system dialog. System audio, microphone and screenshots work on both. No hardware encoder yet (planned for a 1.x release). See "Linux design". Not tested on a real X11 desktop, only on virtual screens.
 - **macOS:** v0.7.0, from macOS 14: monitors, windows, regions and the system picker (`SCContentSharingPicker`), system audio, microphone, screenshots, both VideoToolbox encoders and the Screen Recording permission methods. Built in stages (stage 1: experiments in `macos/test/spikes/`; 2: package and channel layer; 3: monitors; 4: windows, regions, picker; 5: options checked on the real screen; 6: audio; 7: screenshots; 8: release). See "macOS design". Tested on one Mac (Mac mini M4, a 1080p non-Retina screen) and under Rosetta; not on a Retina or multi-monitor setup.
 - `pubspec.yaml` registers `windows`, `linux` and `macos`; `.pubignore` leaves only the spikes (`macos/test/spikes/`) out of the macOS code. Register a platform only once it really records.
-- Next milestone: 0.8.0, hardware H.264 encoding on Linux (see the README roadmap).
+- v1.0.0: the first stable release, the API of 0.7.0. From now on semantic versioning: breaking changes only in 2.0.0, where the deprecated `RecordingOptions.monitorId` is removed.
+- Next milestone: a 1.x release with hardware H.264 encoding on Linux (README "Known Limitations" mentions it; the roadmap was removed from the README in 1.0.0).
 
 ## Design rules
 
@@ -164,7 +165,7 @@ Minimum Ubuntu 24.04 (GStreamer 1.24, PipeWire 1.0). Code lives in `linux/src/`,
 - `linux_recording_session`: the same timeline rules as the Windows `RecordingSession` (constant fps, repeats on a static screen, skips under load, frame 0 always written, pauses left out). The audio starts after the video, which does not wait for the device to open; both count from the same moment. Changes to one usually belong in the other.
 - `output_file`: creates the file first to map `errno` to `invalidOutputPath` or `fileAccessDenied`.
 - `capture_factory.h` (`ICaptureFactory`): capture target → `ICaptureSource`, shared by recordings and screenshots. `x11_capture_factory` and `wayland_capture_factory` implement it, with one `CreateFor` overload per target.
-- `linux_session_factory`: capture → `LinuxRecordingSession` with converter, encoder and audio. The audio is built first, so that a missing microphone does not cost the user a choice in the Wayland dialog. `hardwareEncoder` is ignored until 0.8.0, and `showBorder` has no meaning on Linux.
+- `linux_session_factory`: capture → `LinuxRecordingSession` with converter, encoder and audio. The audio is built first, so that a missing microphone does not cost the user a choice in the Wayland dialog. `hardwareEncoder` is ignored until hardware encoding comes to Linux (a 1.x release), and `showBorder` has no meaning on Linux.
 - Screenshots: `screenshot_service` (grab, then file or clipboard) + `capture_frame_grabber` (`IFrameGrabber`: one frame of an `ICaptureFactory`; on Wayland it waits until the picture has not changed for 300 ms, at most 1 s, because the system dialog may still be fading out) + `image_converter` (crop, scale, opaque BGRA; odd sizes stay). `gst_image_encoder`: PNG and JPEG with `pngenc` and `jpegenc`, **not gdk-pixbuf**, which on newer systems starts a helper process per image (glycin). WebP comes from `common/`.
 - `gtk_image_clipboard`: offers a PNG through GTK, on the UI thread, while the executor thread waits. That is why `Cancel()` exists: without it, closing the app during a screenshot would deadlock.
 
