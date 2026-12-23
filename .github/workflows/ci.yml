@@ -59,6 +59,24 @@ jobs:
       - run: DSR_TEST_WM=openbox ../linux/test/run_tests.sh flutter test integration_test -d linux
         working-directory: example
 
+  # The macOS plugin is not registered in pubspec.yaml until it records, so no
+  # app is built yet: this checks the generated files of the Swift package and
+  # runs the shared tests and the plugin's native tests, which need no screen.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: macos/tool/sync_common.sh --check
+      - run: cmake -S common/test -B build/common
+      - run: cmake --build build/common --parallel
+      - run: ./build/common/dsr_common_test
+      - run: cmake -S macos/test -B build/macos-test
+      - run: cmake --build build/macos-test --parallel
+      # The permission check asks ScreenCaptureKit, which a runner may not
+      # answer without a logged-in user.
+      - run: ./build/macos-test/dsr_macos_test --gtest_filter=-DSRChannelTest.PermissionCheckAnswersABool
+
   # Compiles the whole Windows plugin with its tests, and runs the tests that
   # need neither a screen, a GPU nor an audio device. The others still have to
   # be run on a real machine before a release.
