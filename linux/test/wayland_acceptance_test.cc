@@ -3,11 +3,13 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <optional>
 #include <thread>
 
+#include "src/capture_frame_grabber.h"
 #include "src/linux_session_factory.h"
 #include "src/restore_token_store.h"
 #include "src/screen_cast_portal.h"
@@ -20,6 +22,8 @@ namespace desktop_screen_recorder {
 namespace test {
 
 namespace {
+
+using namespace std::chrono_literals;
 
 // Needs DSR_TEST_WAYLAND_TOKEN: a file for the restore token. The dialog of
 // the system appears the first time, then the file repeats the choice.
@@ -59,6 +63,16 @@ TEST_F(WaylandAcceptance, RecordsInRealTime) {
 
 TEST_F(WaylandAcceptance, DISABLED_TwoHundredRecordingsDoNotLeak) {
   ExpectNoLeaks(*recorder_, PickerOptions(60), 8, 25);
+}
+
+TEST_F(WaylandAcceptance, TakesAScreenshot) {
+  CaptureFrameGrabber grabber(captures_, 300ms);
+  const auto start = std::chrono::steady_clock::now();
+  const BgraImage image =
+      grabber.Grab(SystemPickerTarget{/*reuse_selection=*/true}, true, VideoResolution::kOriginal);
+  const std::chrono::duration<double, std::milli> time = std::chrono::steady_clock::now() - start;
+  std::printf("[ measured ] screenshot %ux%u: %.0f ms\n", image.width, image.height, time.count());
+  EXPECT_GT(image.width, 1u);
 }
 
 }  // namespace test

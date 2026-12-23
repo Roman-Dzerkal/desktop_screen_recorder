@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -106,6 +107,23 @@ TEST_F(AcceptanceSources, RecordsTheScreenWithAudioInRealTime) {
   Measure(recorder, options, "audio30");
 }
 
+TEST_F(AcceptanceSources, TakesScreenshotsQuickly) {
+  const TempDir dir;
+  const Animation animation;
+  const Backend backend = CreateBackend(DisplayServer::kX11);
+  for (const auto& [format, name] : {std::pair{ImageFormat::kPng, "png"},
+                                     {ImageFormat::kJpeg, "jpeg"},
+                                     {ImageFormat::kWebp, "webp"}}) {
+    const auto start = std::chrono::steady_clock::now();
+    const std::string path = dir.File(name);
+    const auto result = backend.screenshots->Take({MonitorTarget{}, FileDestination{path}, format});
+    const std::chrono::duration<double, std::milli> time = std::chrono::steady_clock::now() - start;
+    std::printf("[ measured ] %-10s %ux%u: %.0f ms, %.0f KB\n", name, result.width, result.height,
+                time.count(), static_cast<double>(std::filesystem::file_size(path)) / 1e3);
+    EXPECT_LT(time.count(), 3000);
+  }
+}
+
 // The bar moves two steps per frame. A repeated or a missed picture shows
 // that the capture and the encoder do not run in step.
 TEST_F(AcceptanceMotion, IsSmooth) {
@@ -160,6 +178,29 @@ TEST_F(AcceptanceStress, DISABLED_TwoHundredAudioRecordingsDoNotLeak) {
   options.audio = AudioCaptureOptions{true, MicrophoneOptions{""}, dir.File("sound.m4a")};
   Recorder recorder(CreateBackend(DisplayServer::kX11).session_factory);
   ExpectNoLeaks(recorder, options, 8, 25);
+}
+
+TEST_F(AcceptanceStress, DISABLED_TwoHundredScreenshotsDoNotLeak) {
+  const TempDir dir;
+  const Backend backend = CreateBackend(DisplayServer::kX11);
+  long files = 0;
+  long threads = 0;
+  double memory = 0;
+  for (int i = 1; i <= 200; ++i) {
+    const ImageFormat format =
+        std::array{ImageFormat::kPng, ImageFormat::kJpeg, ImageFormat::kWebp}[i % 3];
+    backend.screenshots->Take({MonitorTarget{}, FileDestination{dir.File("shot")}, format});
+    if (i % 25) continue;
+    std::printf("[ measured ] after %3d: %ld files, %ld threads, %.0f MB\n", i, OpenFiles(),
+                Threads(), PrivateMegabytes());
+    if (i > 25) continue;
+    files = OpenFiles();
+    threads = Threads();
+    memory = PrivateMegabytes();
+  }
+  EXPECT_LE(OpenFiles(), files);
+  EXPECT_LE(Threads(), threads);
+  EXPECT_LE(PrivateMegabytes(), memory + 30);
 }
 
 TEST_F(AcceptanceStress, DISABLED_TwoHundredWindowRecordingsDoNotLeak) {

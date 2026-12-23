@@ -40,7 +40,7 @@ using namespace std::chrono_literals;
 // Plays on a device of the virtual sound card, for as long as it exists.
 class Player {
  public:
-  Player(const std::string& device, double frequency) {
+  Player(const std::string& device, int frequency) {
     EnsureGStreamerStarted();
     const std::string description =
         "audiotestsrc samplesperbuffer=480 volume=0.5 freq=" + std::to_string(frequency) +

@@ -1,13 +1,18 @@
 #include "backend.h"
 
+#include <chrono>
 #include <utility>
 
+#include "capture_frame_grabber.h"
+#include "gtk_image_clipboard.h"
 #include "linux_session_factory.h"
+#include "main_context_dispatcher.h"
 #include "pulse_audio_device_provider.h"
 #include "pulse_audio_sources.h"
 #include "randr_monitor_provider.h"
 #include "restore_token_store.h"
 #include "screen_cast_portal.h"
+#include "screenshot_service.h"
 #include "stream_source.h"
 #include "unsupported_backend.h"
 #include "wayland_capture_factory.h"
@@ -17,6 +22,8 @@
 namespace desktop_screen_recorder {
 
 namespace {
+
+using namespace std::chrono_literals;
 
 Backend CreateUnsupportedBackend() {
   Backend backend;
@@ -28,11 +35,14 @@ Backend CreateUnsupportedBackend() {
   return backend;
 }
 
-// Everything that follows from how the display server is captured.
-Backend CreateCaptureBackend(std::shared_ptr<const ICaptureFactory> captures) {
+// Everything that follows from how the display server is captured. |settle|:
+// see CaptureFrameGrabber.
+Backend CreateCaptureBackend(std::shared_ptr<const ICaptureFactory> captures,
+                             std::chrono::milliseconds settle) {
   Backend backend = CreateUnsupportedBackend();
   backend.capabilities.regions = true;
   backend.capabilities.audio = true;
+  backend.capabilities.screenshots = true;
   backend.audio_devices = std::make_shared<const PulseAudioDeviceProvider>();
   auto audio = [devices = backend.audio_devices](const AudioCaptureOptions& options) {
     return CreatePulseAudioSources(options, *devices);
@@ -41,12 +51,17 @@ Backend CreateCaptureBackend(std::shared_ptr<const ICaptureFactory> captures) {
   backend.session_factory = [sessions = std::move(sessions)](const RecordingOptions& options) {
     return sessions.Create(options);
   };
+  auto clipboard = std::make_shared<GtkImageClipboard>(std::make_unique<MainContextDispatcher>(),
+                                                       CreateImageEncoder(ImageFormat::kPng));
+  backend.screenshots = std::make_shared<ScreenshotService>(
+      std::make_unique<CaptureFrameGrabber>(std::move(captures), settle), clipboard);
+  backend.cancel_waiting = [clipboard] { clipboard->Cancel(); };
   return backend;
 }
 
 Backend CreateX11Backend() {
   auto monitors = std::make_shared<const RandrMonitorProvider>();
-  Backend backend = CreateCaptureBackend(std::make_shared<const X11CaptureFactory>(monitors));
+  Backend backend = CreateCaptureBackend(std::make_shared<const X11CaptureFactory>(monitors), 0ms);
   backend.capabilities.monitors = true;
   backend.capabilities.windows = true;
   backend.monitors = std::move(monitors);
@@ -59,14 +74,19 @@ Backend CreateWaylandBackend() {
       "An app cannot see the monitors and windows of a Wayland session. Use SystemPickerSource to "
       "let the user choose.";
   auto portal = std::make_shared<ScreenCastPortal>();
+  // The dialog of the system must be gone from a screenshot.
   Backend backend = CreateCaptureBackend(
       std::make_shared<const WaylandCaptureFactory>(
           portal, std::make_shared<const PipeWireStreamSource>(),
-          std::make_shared<FileRestoreTokenStore>(DefaultRestoreTokenPath())));
+          std::make_shared<FileRestoreTokenStore>(DefaultRestoreTokenPath())),
+      300ms);
   backend.capabilities.system_picker = true;
   backend.monitors = std::make_shared<const UnsupportedMonitorProvider>(kNoLists);
   backend.windows = std::make_shared<const UnsupportedWindowProvider>(kNoLists);
-  backend.cancel_selection = [portal] { portal->Cancel(); };
+  backend.cancel_waiting = [portal, cancel_clipboard = std::move(backend.cancel_waiting)] {
+    portal->Cancel();
+    cancel_clipboard();
+  };
   return backend;
 }
 
