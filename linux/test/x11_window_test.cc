@@ -12,11 +12,11 @@
 
 #include "src/polled_capture.h"
 #include "src/randr_monitor_provider.h"
-#include "src/x11_session_factory.h"
 #include "src/x11_window_provider.h"
 #include "src/x11_window_source.h"
 #include "test/capture_probe.h"
 #include "test/temp_dir.h"
+#include "test/x11_sessions.h"
 #include "test/x11_test_screen.h"
 #include "test/x11_test_window.h"
 
@@ -273,8 +273,7 @@ TEST_F(X11WindowTest, RecordsAWindowThatIsResizedAndClosed) {
   options.fps = 30;
   options.source = WindowTarget{window.id()};
   options.show_cursor = false;
-  auto session =
-      X11SessionFactory(std::make_shared<RandrMonitorProvider>(), nullptr).Create(options);
+  auto session = X11Sessions().Create(options);
   std::atomic<bool> closed = false;
   session->Start(options, nullptr, [&] { closed = true; });
   std::this_thread::sleep_for(500ms);

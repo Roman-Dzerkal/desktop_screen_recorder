@@ -8,10 +8,11 @@
 #include <optional>
 #include <thread>
 
+#include "src/linux_session_factory.h"
 #include "src/restore_token_store.h"
 #include "src/screen_cast_portal.h"
 #include "src/stream_source.h"
-#include "src/wayland_session_factory.h"
+#include "src/wayland_capture_factory.h"
 #include "test/acceptance_utils.h"
 #include "test/temp_dir.h"
 
@@ -27,10 +28,10 @@ class WaylandAcceptance : public ::testing::Test {
   void SetUp() override {
     const char* token = std::getenv("DSR_TEST_WAYLAND_TOKEN");
     if (!token) GTEST_SKIP() << "Set DSR_TEST_WAYLAND_TOKEN to record the real screen.";
-    recorder_.emplace([factory = WaylandSessionFactory(
-                           std::make_shared<ScreenCastPortal>(),
-                           std::make_shared<const PipeWireStreamSource>(),
-                           std::make_shared<FileRestoreTokenStore>(token), nullptr)](
+    captures_ = std::make_shared<WaylandCaptureFactory>(
+        std::make_shared<ScreenCastPortal>(), std::make_shared<const PipeWireStreamSource>(),
+        std::make_shared<FileRestoreTokenStore>(token));
+    recorder_.emplace([factory = LinuxSessionFactory(captures_, nullptr)](
                           const RecordingOptions& options) { return factory.Create(options); });
   }
 
@@ -41,6 +42,7 @@ class WaylandAcceptance : public ::testing::Test {
   }
 
   const TempDir dir_;
+  std::shared_ptr<WaylandCaptureFactory> captures_;
   std::optional<Recorder> recorder_;
 };
 

@@ -23,6 +23,7 @@ list(APPEND PLUGIN_SOURCES
   "src/audio_track.h"
   "src/backend.cc"
   "src/backend.h"
+  "src/capture_factory.h"
   "src/capture_source.h"
   "src/channel_codec.cc"
   "src/channel_codec.h"
@@ -50,6 +51,8 @@ list(APPEND PLUGIN_SOURCES
   "src/latest_frame_slot.h"
   "src/linux_recording_session.cc"
   "src/linux_recording_session.h"
+  "src/linux_session_factory.cc"
+  "src/linux_session_factory.h"
   "src/main_context_dispatcher.cc"
   "src/main_context_dispatcher.h"
   "src/media_clock.h"
@@ -80,15 +83,15 @@ list(APPEND PLUGIN_SOURCES
   "src/screen_cast_capture.h"
   "src/screen_cast_portal.cc"
   "src/screen_cast_portal.h"
-  "src/session_builder.cc"
-  "src/session_builder.h"
   "src/stream_source.cc"
   "src/stream_source.h"
   "src/unsupported_backend.h"
   "src/video_encoder.h"
-  "src/wayland_session_factory.cc"
-  "src/wayland_session_factory.h"
+  "src/wayland_capture_factory.cc"
+  "src/wayland_capture_factory.h"
   "src/window_provider.h"
+  "src/x11_capture_factory.cc"
+  "src/x11_capture_factory.h"
   "src/x11_composite.cc"
   "src/x11_composite.h"
   "src/x11_cursor.cc"
@@ -97,8 +100,6 @@ list(APPEND PLUGIN_SOURCES
   "src/x11_grabber.h"
   "src/x11_monitor_source.cc"
   "src/x11_monitor_source.h"
-  "src/x11_session_factory.cc"
-  "src/x11_session_factory.h"
   "src/x11_window_provider.cc"
   "src/x11_window_provider.h"
   "src/x11_window_query.cc"
@@ -237,8 +238,9 @@ add_executable(${TEST_RUNNER}
   test/video_test_utils.cc
   test/video_test_utils.h
   test/wayland_acceptance_test.cc
-  test/wayland_session_factory_test.cc
+  test/wayland_capture_factory_test.cc
   test/x11_capture_test.cc
+  test/x11_sessions.h
   test/x11_test_screen.h
   test/x11_test_window.h
   test/x11_window_test.cc

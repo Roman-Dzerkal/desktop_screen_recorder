@@ -24,9 +24,9 @@
 #include "src/pulse_audio_source.h"
 #include "src/pulse_audio_sources.h"
 #include "src/randr_monitor_provider.h"
-#include "src/x11_session_factory.h"
 #include "test/audio_test_utils.h"
 #include "test/temp_dir.h"
+#include "test/x11_sessions.h"
 #include "test/x11_test_screen.h"
 #include "test/x11_test_window.h"
 
@@ -186,10 +186,9 @@ class PulseAudioRecordingTest : public X11Test {
   }
 
   static std::unique_ptr<IRecordingSession> Create(const RecordingOptions& options) {
-    return X11SessionFactory(std::make_shared<RandrMonitorProvider>(),
-                             [](const AudioCaptureOptions& audio) {
-                               return CreatePulseAudioSources(audio, PulseAudioDeviceProvider());
-                             })
+    return X11Sessions([](const AudioCaptureOptions& audio) {
+             return CreatePulseAudioSources(audio, PulseAudioDeviceProvider());
+           })
         .Create(options);
   }
 
