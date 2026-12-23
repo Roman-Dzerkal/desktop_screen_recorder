@@ -43,24 +43,22 @@ TEST(DSRChannelTest, CapabilitiesTellWhatIsImplemented) {
   ASSERT_TRUE([capabilities isKindOfClass:[NSDictionary class]]);
   NSDictionary* expected = @{
     @"monitors" : @YES,
-    @"windows" : @NO,
-    @"regions" : @NO,
-    @"systemPicker" : @NO,
+    @"windows" : @YES,
+    @"regions" : @YES,
+    @"systemPicker" : @YES,
     @"audio" : @NO,
     @"screenshots" : @NO,
     @"hardwareEncoder" : @YES,
   };
   EXPECT_NSEQ(capabilities, expected);
 
-  for (NSString* method in @[ @"getWindows", @"getAudioDevices" ]) {
-    EXPECT_NSEQ(ErrorCode(Call(channel, method)), @"unsupportedPlatform") << method.UTF8String;
-  }
+  EXPECT_NSEQ(ErrorCode(Call(channel, @"getAudioDevices")), @"unsupportedPlatform");
   NSDictionary* start = @{
     @"outputPath" : @"/tmp/a.mp4",
     @"fps" : @30,
     @"source" : @{@"type" : @"window", @"windowId" : @1},
   };
-  EXPECT_NSEQ(ErrorCode(Call(channel, @"startRecording", start)), @"unsupportedPlatform");
+  EXPECT_NSEQ(ErrorCode(Call(channel, @"startRecording", start)), @"windowNotFound");
   EXPECT_NSEQ(Call(channel, @"getState"), @"error");
   EXPECT_EQ(Call(channel, @"getPlatformVersion"), DSRMethodNotImplemented);
 }
@@ -74,6 +72,16 @@ TEST(DSRChannelTest, ListsTheMonitors) {
   EXPECT_NSEQ(primary[@"isPrimary"], @YES);
   EXPECT_GT([primary[@"width"] intValue], 0);
   EXPECT_GT([primary[@"id"] length], 0u);
+}
+
+TEST(DSRChannelTest, ListsTheWindows) {
+  DSRChannel* channel = [[DSRChannel alloc] init];
+  NSArray* windows = Call(channel, @"getWindows");
+  ASSERT_TRUE([windows isKindOfClass:[NSArray class]]) << ErrorCode(windows).UTF8String;
+  for (NSDictionary* window in windows) {
+    EXPECT_GT([window[@"title"] length], 0u);
+    EXPECT_TRUE([window[@"id"] isKindOfClass:[NSNumber class]]);
+  }
 }
 
 TEST(DSRChannelTest, SendsEventsToTheCurrentSink) {

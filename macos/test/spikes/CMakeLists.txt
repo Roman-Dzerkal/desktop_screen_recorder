@@ -15,7 +15,8 @@ set(SPIKE_FRAMEWORKS
   "-framework CoreMedia" "-framework CoreVideo" "-framework ScreenCaptureKit"
   "-framework VideoToolbox")
 
-foreach(spike audio_spike capture_encode_spike color_spike window_events_spike)
+foreach(spike audio_spike capture_encode_spike color_spike window_events_spike
+    window_list_spike)
   add_executable(${spike} ${spike}.mm)
   target_compile_features(${spike} PRIVATE cxx_std_20)
   target_compile_options(${spike} PRIVATE -Wall -Werror -fobjc-arc)

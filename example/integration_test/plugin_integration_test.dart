@@ -66,9 +66,9 @@ void main() {
     final capabilities = await DesktopScreenRecorder().getCapabilities();
     // On Linux these tests run on X11, where the monitor is chosen by id.
     expect(capabilities.monitors, isTrue);
-    expect(capabilities.systemPicker, isFalse);
-    expect(capabilities.windows, !notYetOnMacOS);
-    expect(capabilities.regions, !notYetOnMacOS);
+    expect(capabilities.systemPicker, Platform.isMacOS);
+    expect(capabilities.windows, isTrue);
+    expect(capabilities.regions, isTrue);
     expect(capabilities.audio, !notYetOnMacOS);
     expect(capabilities.screenshots, !notYetOnMacOS);
   });
@@ -142,7 +142,7 @@ void main() {
   });
 
   testWidgets('records a region of the primary monitor',
-      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     final path = file('region.mp4');
@@ -167,8 +167,8 @@ void main() {
     );
   });
 
-  testWidgets('lists and records the app window',
-      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+  testWidgets('lists and records the app window', timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
     final recorder = DesktopScreenRecorder();
     final windows = await recorder.getWindows();
     expect(windows, isNotEmpty);

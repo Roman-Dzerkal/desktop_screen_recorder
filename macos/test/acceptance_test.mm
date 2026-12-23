@@ -2,7 +2,8 @@
 // controller and session factory while a bar moves across a window, and
 // prints frames, CPU and memory. Needs the Screen Recording permission (a
 // plain executable uses the one of the app that started it). Built as its own
-// program, dsr_macos_acceptance, because the window needs the main thread.
+// program, dsr_macos_acceptance, because the windows need the main thread
+// (acceptance_main.mm).
 //
 //   DSR_ACCEPTANCE_SECONDS=15 ./build/macos-test/dsr_macos_acceptance
 //   ... --gtest_also_run_disabled_tests --gtest_filter='AcceptanceStress*'
@@ -20,76 +21,14 @@
 #include <tuple>
 
 #include "acceptance_utils.h"
+#include "acceptance_recorder.h"
 #include "cg_monitor_provider.h"
-#include "recorder_controller.h"
-#include "sck_session_factory.h"
 #include "temp_dir.h"
 #include "video_test_utils.h"
-
-@interface DSRMovingBarView : NSView
-@end
-
-@implementation DSRMovingBarView
-- (void)drawRect:(NSRect)rect {
-  [[NSColor blackColor] setFill];
-  NSRectFill(self.bounds);
-  const double now = std::chrono::duration<double>(
-                         std::chrono::steady_clock::now().time_since_epoch())
-                         .count();
-  const CGFloat width = self.bounds.size.width;
-  const CGFloat x = std::fmod(now * width / 2, width);
-  [[NSColor whiteColor] setFill];
-  NSRectFill(NSMakeRect(x, 0, 40, self.bounds.size.height));
-}
-@end
 
 namespace desktop_screen_recorder {
 namespace test {
 namespace {
-
-// The controller with blocking calls.
-class Recorder {
- public:
-  Recorder()
-      : controller_(
-            [factory = SckSessionFactory(std::make_shared<CgMonitorProvider>())](
-                const RecordingOptions& options) { return factory.Create(options); },
-            [](RecordingState, const RecorderError* error) {
-              if (error) ADD_FAILURE() << "async error: " << error->message;
-            }) {}
-
-  std::optional<RecorderError> Start(RecordingOptions options) {
-    std::promise<std::optional<RecorderError>> done;
-    controller_.Start(std::move(options),
-                      [&done](std::optional<RecorderError> error) { done.set_value(error); });
-    return done.get_future().get();
-  }
-
-  std::variant<RecordingResult, RecorderError> Stop() {
-    std::promise<std::variant<RecordingResult, RecorderError>> done;
-    controller_.Stop([&done](std::variant<RecordingResult, RecorderError> outcome) {
-      done.set_value(std::move(outcome));
-    });
-    return done.get_future().get();
-  }
-
-  RecorderController& controller() { return controller_; }
-
- private:
-  RecorderController controller_;
-};
-
-RecordingOptions OptionsFor(const std::string& path, uint32_t fps, bool hardware) {
-  RecordingOptions options;
-  options.output_path = path;
-  options.fps = fps;
-  options.hardware_encoder = hardware;
-  return options;
-}
-
-void Sleep(double seconds) {
-  std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
-}
 
 class AcceptanceTest : public ::testing::TestWithParam<std::tuple<uint32_t, bool>> {};
 
@@ -236,40 +175,3 @@ TEST(AcceptanceStress, DISABLED_TwoHundredRecordingsDoNotLeak) {
 }  // namespace test
 }  // namespace desktop_screen_recorder
 
-// The main thread runs the app (the window with the moving bar), the tests
-// run on another one.
-int main(int argc, char** argv) {
-  ::testing::InitGoogleTest(&argc, argv);
-  @autoreleasepool {
-    [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-    DSRMovingBarView* view = [[DSRMovingBarView alloc] init];
-    NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(200, 200, 800, 450)
-                                                   styleMask:NSWindowStyleMaskBorderless
-                                                     backing:NSBackingStoreBuffered
-                                                       defer:NO];
-    window.releasedWhenClosed = NO;
-    window.level = NSFloatingWindowLevel;
-    window.contentView = view;
-    [window makeKeyAndOrderFront:nil];
-    [NSTimer scheduledTimerWithTimeInterval:1.0 / 120
-                                    repeats:YES
-                                      block:^(NSTimer*) {
-                                        view.needsDisplay = YES;
-                                      }];
-    [NSApp activateIgnoringOtherApps:YES];
-    std::thread([] {
-      int code;
-      @autoreleasepool {
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));  // Let the window appear.
-        code = RUN_ALL_TESTS();
-      }
-      fflush(stdout);
-      dispatch_async(dispatch_get_main_queue(), ^{
-        exit(code);
-      });
-    }).detach();
-    [NSApp run];
-  }
-  return 0;
-}

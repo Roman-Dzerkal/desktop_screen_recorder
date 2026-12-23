@@ -121,8 +121,9 @@ final class RegionSource extends CaptureSource {
 /// A monitor or a window that the user chooses in the dialog of the system.
 ///
 /// Available where `RecorderCapabilities.systemPicker` is `true`: in a Wayland
-/// session on Linux, where it is the only way to record a window. Elsewhere it
-/// fails with `RecorderErrorCode.unsupportedPlatform`.
+/// session on Linux, where it is the only way to record a window, and on
+/// macOS, where it needs no Screen Recording permission. Elsewhere it fails
+/// with `RecorderErrorCode.unsupportedPlatform`.
 ///
 /// `startRecording` completes after the user has chosen; until then the state
 /// is `RecordingState.starting`. If the user closes the dialog, it fails with
@@ -131,10 +132,10 @@ final class SystemPickerSource extends CaptureSource {
   /// Whether to record what the user chose the last time, without asking
   /// again.
   ///
-  /// The choice is remembered on this computer, also after the app is closed.
-  /// The dialog still appears the first time and when the choice is not
-  /// available anymore, e.g. because the window was closed. Choices made with
-  /// `false` are not remembered.
+  /// The choice is remembered on this computer, also after the app is closed;
+  /// on macOS only while the app runs. The dialog still appears the first time
+  /// and when the choice is not available anymore, e.g. because the window was
+  /// closed. Choices made with `false` are not remembered.
   final bool reuseSelection;
 
   const SystemPickerSource({this.reuseSelection = false});
