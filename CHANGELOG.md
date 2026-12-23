@@ -1,3 +1,7 @@
+## 0.6.1
+
+* New README banner showing Windows and Linux support. No code changes.
+
 ## 0.6.0
 
 Linux support, on X11 and Wayland. Recording on Windows works as in 0.5.0.
