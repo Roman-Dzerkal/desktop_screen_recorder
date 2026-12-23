@@ -35,22 +35,45 @@ NSString* ErrorCode(id reply) {
                                                         : @"<no error>";
 }
 
-// Nothing is implemented yet: every capability is off and the rest fails
-// with unsupportedPlatform.
-TEST(DSRChannelTest, CapabilitiesAreOffUntilImplemented) {
+// What is implemented switches its capability on; the rest fails with
+// unsupportedPlatform.
+TEST(DSRChannelTest, CapabilitiesTellWhatIsImplemented) {
   DSRChannel* channel = [[DSRChannel alloc] init];
   NSDictionary* capabilities = Call(channel, @"getCapabilities");
   ASSERT_TRUE([capabilities isKindOfClass:[NSDictionary class]]);
-  EXPECT_EQ(capabilities.count, 7u);
-  for (NSString* key in capabilities) EXPECT_FALSE([capabilities[key] boolValue]) << key.UTF8String;
+  NSDictionary* expected = @{
+    @"monitors" : @YES,
+    @"windows" : @NO,
+    @"regions" : @NO,
+    @"systemPicker" : @NO,
+    @"audio" : @NO,
+    @"screenshots" : @NO,
+    @"hardwareEncoder" : @YES,
+  };
+  EXPECT_NSEQ(capabilities, expected);
 
-  for (NSString* method in @[ @"getMonitors", @"getWindows", @"getAudioDevices" ]) {
+  for (NSString* method in @[ @"getWindows", @"getAudioDevices" ]) {
     EXPECT_NSEQ(ErrorCode(Call(channel, method)), @"unsupportedPlatform") << method.UTF8String;
   }
-  NSDictionary* start = @{@"outputPath" : @"/tmp/a.mp4", @"fps" : @30};
+  NSDictionary* start = @{
+    @"outputPath" : @"/tmp/a.mp4",
+    @"fps" : @30,
+    @"source" : @{@"type" : @"window", @"windowId" : @1},
+  };
   EXPECT_NSEQ(ErrorCode(Call(channel, @"startRecording", start)), @"unsupportedPlatform");
   EXPECT_NSEQ(Call(channel, @"getState"), @"error");
   EXPECT_EQ(Call(channel, @"getPlatformVersion"), DSRMethodNotImplemented);
+}
+
+TEST(DSRChannelTest, ListsTheMonitors) {
+  DSRChannel* channel = [[DSRChannel alloc] init];
+  NSArray* monitors = Call(channel, @"getMonitors");
+  ASSERT_TRUE([monitors isKindOfClass:[NSArray class]]);
+  ASSERT_GT(monitors.count, 0u);
+  NSDictionary* primary = monitors.firstObject;
+  EXPECT_NSEQ(primary[@"isPrimary"], @YES);
+  EXPECT_GT([primary[@"width"] intValue], 0);
+  EXPECT_GT([primary[@"id"] length], 0u);
 }
 
 TEST(DSRChannelTest, SendsEventsToTheCurrentSink) {
@@ -59,7 +82,11 @@ TEST(DSRChannelTest, SendsEventsToTheCurrentSink) {
   channel.eventSink = ^(id event) {
     [events addObject:event];
   };
-  NSDictionary* start = @{@"outputPath" : @"/tmp/a.mp4", @"fps" : @30};
+  NSDictionary* start = @{
+    @"outputPath" : @"/tmp/a.mp4",
+    @"fps" : @30,
+    @"source" : @{@"type" : @"window", @"windowId" : @1},
+  };
   Call(channel, @"startRecording", start);
   for (int i = 0; i < 5000 && events.count < 2; ++i) {
     CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, true);

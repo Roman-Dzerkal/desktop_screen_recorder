@@ -62,6 +62,11 @@ enum RecorderErrorCode {
   /// record. Not a failure: the recorder is idle again.
   selectionCancelled,
 
+  /// The system does not allow the app to record the screen. On macOS the
+  /// user grants the Screen Recording permission in System Settings; see
+  /// `DesktopScreenRecorder.requestScreenRecordingPermission`.
+  permissionDenied,
+
   /// A code not known to this version of the plugin.
   unknown;
 

@@ -46,7 +46,7 @@ CLAUDE.md
 # README images are loaded from GitHub, not from the package
 /doc/
 
-# Template scaffolds; not registered in pubspec.yaml until implemented
+# macOS is in progress (0.7.0); left out until its release
 /macos/
 /example/macos/
 

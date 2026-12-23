@@ -3,6 +3,8 @@
 // Run on Windows: flutter test integration_test -d windows
 // Run on Linux, on a virtual X11 screen:
 //   DSR_TEST_WM=openbox ../linux/test/run_tests.sh flutter test integration_test -d linux
+// Run on macOS: flutter test integration_test -d macos (the app needs the
+// Screen Recording permission).
 
 import 'dart:io';
 
@@ -22,7 +24,10 @@ void main() {
       [directory.path, name, if (child != null) child].join(Platform.pathSeparator);
 
   // run_tests.sh starts a virtual sound card if pulseaudio is installed.
-  final noAudio = Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE');
+  final noAudio =
+      (Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE')) || Platform.isMacOS;
+  // What macOS does not do yet (0.7.0 is in progress).
+  final notYetOnMacOS = Platform.isMacOS;
   final exe = Platform.isWindows ? '.exe' : '';
 
   testWidgets('records the primary monitor to an MP4 file',
@@ -62,10 +67,10 @@ void main() {
     // On Linux these tests run on X11, where the monitor is chosen by id.
     expect(capabilities.monitors, isTrue);
     expect(capabilities.systemPicker, isFalse);
-    expect(capabilities.windows, isTrue);
-    expect(capabilities.regions, isTrue);
-    expect(capabilities.audio, isTrue);
-    expect(capabilities.screenshots, isTrue);
+    expect(capabilities.windows, !notYetOnMacOS);
+    expect(capabilities.regions, !notYetOnMacOS);
+    expect(capabilities.audio, !notYetOnMacOS);
+    expect(capabilities.screenshots, !notYetOnMacOS);
   });
 
   testWidgets('lists monitors and records each of them',
@@ -137,7 +142,7 @@ void main() {
   });
 
   testWidgets('records a region of the primary monitor',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     final path = file('region.mp4');
@@ -163,7 +168,7 @@ void main() {
   });
 
   testWidgets('lists and records the app window',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final windows = await recorder.getWindows();
     expect(windows, isNotEmpty);
@@ -279,7 +284,7 @@ void main() {
   });
 
   testWidgets('takes screenshots of a monitor, a region and the app window',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     const signatures = {
@@ -319,7 +324,7 @@ void main() {
   });
 
   testWidgets('refuses screenshots while recording',
-      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: notYetOnMacOS, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     await recorder.startRecording(RecordingOptions(outputPath: file('a.mp4')));
     await expectLater(

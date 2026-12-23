@@ -30,10 +30,10 @@ dev_dependencies:
 
 flutter:
   plugin:
-    # The macos/ folder still holds the plugin template and is not registered
-    # until implemented.
     platforms:
       linux:
+        pluginClass: DesktopScreenRecorderPlugin
+      macos:
         pluginClass: DesktopScreenRecorderPlugin
       windows:
         pluginClass: DesktopScreenRecorderPluginCApi

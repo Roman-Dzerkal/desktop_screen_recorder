@@ -5,6 +5,7 @@
 #
 #   cmake -S macos/test -B build/macos-test -G Ninja && cmake --build build/macos-test
 #   ./build/macos-test/dsr_macos_test
+#   ./build/macos-test/dsr_macos_acceptance   # records the real screen
 cmake_minimum_required(VERSION 3.18)
 project(desktop_screen_recorder_macos_tests LANGUAGES C CXX OBJC OBJCXX)
 
@@ -39,7 +40,11 @@ add_executable(dsr_macos_test
   ${DSR_COMMON_TEST_SOURCES}
   channel_handler_test.mm
   dsr_channel_test.mm
+  mac_recording_session_test.mm
   main_queue_dispatcher_test.mm
+  monitor_test.mm
+  presence_watched_capture_test.mm
+  vt_video_encoder_test.mm
 )
 target_compile_features(dsr_macos_test PRIVATE cxx_std_20)
 target_compile_options(dsr_macos_test PRIVATE -Wall -Werror
@@ -53,8 +58,22 @@ target_include_directories(dsr_macos_test PRIVATE
   ${DSR_COMMON_INCLUDE_DIRS}
   "${DSR_CORE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(DSR_MACOS_FRAMEWORKS
+  "-framework Foundation" "-framework AppKit" "-framework AVFoundation" "-framework CoreGraphics"
+  "-framework CoreMedia" "-framework CoreVideo" "-framework ScreenCaptureKit"
+  "-framework VideoToolbox")
 target_link_libraries(dsr_macos_test PRIVATE dsr_macos_webp gtest_main gmock
-  "-framework Foundation" "-framework CoreGraphics" "-framework ScreenCaptureKit")
+  ${DSR_MACOS_FRAMEWORKS})
+
+# Records the real screen; see acceptance_test.mm.
+add_executable(dsr_macos_acceptance ${DSR_CORE_SOURCES} acceptance_test.mm)
+target_compile_features(dsr_macos_acceptance PRIVATE cxx_std_20)
+target_compile_options(dsr_macos_acceptance PRIVATE -Wall -Werror
+  $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+get_target_property(DSR_TEST_INCLUDE_DIRS dsr_macos_test INCLUDE_DIRECTORIES)
+target_include_directories(dsr_macos_acceptance PRIVATE ${DSR_TEST_INCLUDE_DIRS})
+target_link_libraries(dsr_macos_acceptance PRIVATE dsr_macos_webp gtest
+  ${DSR_MACOS_FRAMEWORKS})
 
 enable_testing()
 include(GoogleTest)
