@@ -21,8 +21,6 @@ void main() {
   String file(String name, [String? child]) =>
       [directory.path, name, if (child != null) child].join(Platform.pathSeparator);
 
-  // Not implemented on Linux yet.
-  final notOnLinux = Platform.isLinux;
   // run_tests.sh starts a virtual sound card if pulseaudio is installed.
   final noAudio = Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE');
   final exe = Platform.isWindows ? '.exe' : '';
@@ -67,7 +65,7 @@ void main() {
     expect(capabilities.windows, isTrue);
     expect(capabilities.regions, isTrue);
     expect(capabilities.audio, isTrue);
-    expect(capabilities.screenshots, !notOnLinux);
+    expect(capabilities.screenshots, isTrue);
   });
 
   testWidgets('lists monitors and records each of them',
@@ -281,7 +279,7 @@ void main() {
   });
 
   testWidgets('takes screenshots of a monitor, a region and the app window',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     const signatures = {
@@ -309,7 +307,7 @@ void main() {
     expect([region.width, region.height], [400, 300]);
 
     final app = (await recorder.getWindows()).firstWhere(
-      (w) => w.processName.toLowerCase() == 'desktop_screen_recorder_example.exe',
+      (w) => w.processName.toLowerCase() == 'desktop_screen_recorder_example$exe',
     );
     final window = await recorder.takeScreenshot(ScreenshotOptions(
       destination: const ScreenshotDestination.clipboard(),
@@ -321,7 +319,7 @@ void main() {
   });
 
   testWidgets('refuses screenshots while recording',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     await recorder.startRecording(RecordingOptions(outputPath: file('a.mp4')));
     await expectLater(
