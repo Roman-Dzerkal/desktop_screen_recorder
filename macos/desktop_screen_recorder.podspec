@@ -27,7 +27,8 @@ Pod::Spec.new do |s|
 
   s.dependency 'FlutterMacOS'
   s.platform = :osx, '14.0'
-  s.frameworks = 'CoreGraphics', 'ScreenCaptureKit'
+  s.frameworks = 'AppKit', 'AVFoundation', 'CoreGraphics', 'CoreMedia', 'CoreVideo',
+                 'ScreenCaptureKit', 'VideoToolbox'
   s.library = 'c++'
   s.requires_arc = true
   s.pod_target_xcconfig = {

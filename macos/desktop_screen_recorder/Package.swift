@@ -31,8 +31,13 @@ let package = Package(
         .headerSearchPath("src"),
       ],
       linkerSettings: [
+        .linkedFramework("AppKit"),
+        .linkedFramework("AVFoundation"),
         .linkedFramework("CoreGraphics"),
+        .linkedFramework("CoreMedia"),
+        .linkedFramework("CoreVideo"),
         .linkedFramework("ScreenCaptureKit"),
+        .linkedFramework("VideoToolbox"),
       ]),
     // libwebp 1.5.0 (BSD), the parts that encode WebP; see its README.md.
     .target(
