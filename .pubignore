@@ -47,7 +47,8 @@ CLAUDE.md
 /doc/
 
 # Template scaffolds; not registered in pubspec.yaml until implemented
-/linux/
 /macos/
-/example/linux/
 /example/macos/
+
+# Experiments behind the Linux design; not needed to build or test
+/linux/test/spikes/

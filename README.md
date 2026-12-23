@@ -3,12 +3,13 @@
 # 🎬 Desktop Screen Recorder
 
 **Native screen recording for Flutter desktop apps.**  
-Capture a Windows display, configure your recording, and save an MP4 — without bundling FFmpeg.
+Capture a Windows or Linux display, configure your recording, and save an MP4 — without bundling FFmpeg.
 
 [![pub.dev](https://img.shields.io/pub/v/desktop_screen_recorder?label=pub.dev&logo=dart&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder)
 [![pub points](https://img.shields.io/pub/points/desktop_screen_recorder?label=pub%20points&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder/score)
 [![likes](https://img.shields.io/pub/likes/desktop_screen_recorder?label=likes&labelColor=263238)](https://pub.dev/packages/desktop_screen_recorder/score)
 [![Windows](https://img.shields.io/badge/Windows-supported-0078D4?logo=windows&logoColor=white)](#platform-support)
+[![Linux](https://img.shields.io/badge/Linux-preview-FCC624?logo=linux&logoColor=black)](#platform-support)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Contributions welcome](https://img.shields.io/badge/Contributions-welcome-2ea44f)](#contributing)
 
@@ -16,7 +17,7 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 
 <img src="https://raw.githubusercontent.com/Roman-Dzerkal/desktop_screen_recorder/main/doc/banner.png" width="100%" alt="Desktop Screen Recorder — Flutter package for native Windows screen recording">
 
-<sub>Windows screen recording today · macOS and Linux on the roadmap</sub>
+<sub>Windows screen recording today · Linux preview · macOS on the roadmap</sub>
 
 </div>
 
@@ -28,10 +29,10 @@ Capture a Windows display, configure your recording, and save an MP4 — without
 |:---:|:---:|:---:|:---:|:---:|
 | Monitor, window or region | MP4 / H.264, software or opt-in hardware | System audio and microphone, optional separate file | PNG, JPEG, WebP or clipboard | FPS, quality, resolution, cursor, border, pause |
 
-**Built on Windows Graphics Capture, Direct3D 11, and Media Foundation.** No FFmpeg executable or bundled encoder binaries required.
+**Built on Windows Graphics Capture, Direct3D 11, and Media Foundation; on Linux, on X11, PipeWire, and GStreamer.** No FFmpeg executable or bundled encoder binaries required.
 
 > [!IMPORTANT]
-> **v0.5.0 supports Windows only.** macOS and Linux implementations are planned, not available.
+> **v0.6.0-dev.1 supports Windows, and Linux as a preview:** video only, no audio or screenshots yet. macOS is planned. See [what works on each platform](#features-by-platform).
 
 ## Contents
 
@@ -59,11 +60,11 @@ The [Flutter example application](example/) lets you pick a monitor, a window or
 </div>
 -->
 
-**Want to try it now?** On Windows, run:
+**Want to try it now?** Run:
 
 ```bash
 cd example
-flutter run -d windows
+flutter run -d windows   # or: -d linux
 ```
 
 *A real demo GIF/video will be added here. No simulated recording footage is presented as a working demo.*
@@ -72,7 +73,7 @@ flutter run -d windows
 
 ## Why Desktop Screen Recorder?
 
-- **Native Windows capture.** Uses Windows Graphics Capture and Direct3D 11 rather than a command-line screen recorder.
+- **Native capture.** Uses Windows Graphics Capture and Direct3D 11 on Windows, X11 or PipeWire on Linux, rather than a command-line screen recorder.
 - **Pick what to record.** A whole monitor, a single window from `getWindows()`, or a region of a monitor. Closing a recorded window finishes the recording and keeps the file.
 - **Control the output.** Record H.264 video in MP4 at **15, 24, 30, or 60 FPS**, with three quality presets.
 - **Limit the output size.** Scale 4K down to 1080p or 720p on the GPU with `resolution`.
@@ -83,6 +84,8 @@ flutter run -d windows
 - **Take screenshots.** Capture a monitor, a window or a region to PNG, JPEG or WebP, or straight to the clipboard.
 - **Flutter-friendly lifecycle.** Start and stop from Dart, observe recording states, and handle typed errors.
 
+Not everything is available on Linux yet: see [Features by platform](#features-by-platform).
+
 ---
 
 ## Quick Start
@@ -91,6 +94,23 @@ flutter run -d windows
 
 ```bash
 flutter pub add desktop_screen_recorder
+```
+
+Linux support is in a preview version, which has to be named:
+
+```bash
+flutter pub add desktop_screen_recorder:0.6.0-dev.1
+```
+
+On Linux, install these packages too (names for Ubuntu 24.04+ and Debian):
+
+```bash
+# To build the app
+sudo apt install libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+
+# To run it, also on the computers of your users
+sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  gstreamer1.0-plugins-bad gstreamer1.0-pipewire
 ```
 
 ### 2. Record a monitor
@@ -138,6 +158,8 @@ Future<void> recordScreen() async {
 
 > `outputPath` must point to a writable destination. The example above assumes `C:\Videos` already exists. In a real application, choose an appropriate output directory.
 
+> **On Linux,** leave out `audio`: it is not supported yet. In a Wayland session also leave out `getMonitors()` and use the [system dialog](#system-dialog-linux-wayland).
+
 `stopRecording()` returns after the MP4 has been finalized, with the file path, duration, dimensions, and the H.264 encoder that was used (`result.encoder`).
 
 **Upgrading from v0.1.0?** The recording API now accepts a `RecordingOptions` object:
@@ -166,6 +188,8 @@ RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
 
 **Upgrading from v0.4.0?** No changes are required. `RecordingResult` has a new field, `encoder`.
 
+**Upgrading from v0.5.0?** No changes are required on Windows. `CaptureSource` has a new subclass, `SystemPickerSource`, and `RecorderErrorCode` a new value, `selectionCancelled`: an exhaustive `switch` over them needs a new case.
+
 ---
 
 ## Recording Options
@@ -173,14 +197,14 @@ RecordingOptions(outputPath: path, source: MonitorSource(monitorId: id));
 | Option | Purpose | Values / behavior |
 |---|---|---|
 | `outputPath` | Destination MP4 file | Writable file path |
-| `source` | What to record | `MonitorSource(monitorId:)` (default: primary monitor), `WindowSource(windowId)`, `RegionSource(monitorId:, x:, y:, width:, height:)` |
+| `source` | What to record | `MonitorSource(monitorId:)` (default: primary monitor), `WindowSource(windowId)`, `RegionSource(monitorId:, x:, y:, width:, height:)`, `SystemPickerSource(reuseSelection:)` (Linux, Wayland) |
 | `fps` | Output frame rate | `15`, `24`, `30`, `60` |
 | `quality` | Video bitrate preset | `VideoQuality.low`, `.medium` (default), `.high` |
 | `resolution` | Maximum video size | `VideoResolution.original` (default), `.p720`, `.p1080`, `.p1440`, `.p2160`; keeps aspect ratio, never upscales |
-| `showCursor` | Include mouse pointer | `true` / `false`; Windows 10 2004+ |
-| `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11 |
-| `hardwareEncoder` | Request hardware H.264 | `false` by default; uses the GPU's H.264 encoder, falls back to software; `RecordingResult.encoder` tells which was used |
-| `audio` | Audio track | `null` (default: no audio) or `AudioOptions(systemAudio:, microphone:, separateAudioPath:)` |
+| `showCursor` | Include mouse pointer | `true` / `false`; on Windows needs Windows 10 2004+ |
+| `showBorder` | Show Windows capture border | `true` / `false`; hiding supported on Windows 11; no effect on Linux |
+| `hardwareEncoder` | Request hardware H.264 | `false` by default; uses the GPU's H.264 encoder, falls back to software; `RecordingResult.encoder` tells which was used; ignored on Linux |
+| `audio` | Audio track | `null` (default: no audio) or `AudioOptions(systemAudio:, microphone:, separateAudioPath:)`; Windows only |
 
 At **1080p / 30 FPS**, the current quality presets target approximately **5 / 9 / 16 Mbit/s** (low / medium / high). Actual file sizes depend on content and recording duration.
 
@@ -215,6 +239,31 @@ await recorder.startRecording(
 ```
 
 A window keeps the video size it had at the start; when it is resized, its content is scaled to fit with black bars. If the window is closed (or a recorded monitor is disconnected), the recording finishes on its own: the file is saved and `finishedRecordings` emits a result with `endReason: RecordingEndReason.sourceClosed`.
+
+### System dialog (Linux, Wayland)
+
+In a Wayland session an app cannot list monitors and windows. The user chooses what to record in a dialog of the system:
+
+```dart
+final capabilities = await recorder.getCapabilities();
+
+try {
+  await recorder.startRecording(
+    RecordingOptions(
+      outputPath: path,
+      source: capabilities.systemPicker
+          ? const SystemPickerSource(reuseSelection: true)
+          : const MonitorSource(),
+    ),
+  );
+} on RecorderException catch (error) {
+  if (error.code == RecorderErrorCode.selectionCancelled) {
+    // The user closed the dialog. The state is idle again.
+  }
+}
+```
+
+`startRecording()` completes after the user has chosen. With `reuseSelection: true` the last choice is recorded again without asking, as long as it is available. `MonitorSource()` and `RegionSource` without a monitor id open the dialog too, for monitors only; sources with an id fail with `unsupportedPlatform`.
 
 ### Audio
 
@@ -270,7 +319,7 @@ Screenshots take the same sources as recordings, plus `showCursor` and `resoluti
 
 ### Recording states & errors
 
-The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, `captureUnavailable`, `audioDeviceNotFound`, `audioUnavailable`, `notPaused`, and `invalidImageFormat`.
+The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping`, and `error`. Failures are surfaced as `RecorderException` with a `RecorderErrorCode`, including cases such as `alreadyRecording`, `invalidOutputPath`, `monitorNotFound`, `windowNotFound`, `invalidRegion`, `captureUnavailable`, `audioDeviceNotFound`, `audioUnavailable`, `notPaused`, `invalidImageFormat`, `selectionCancelled`, and `unsupportedPlatform`.
 
 ---
 
@@ -279,14 +328,37 @@ The `states` stream reports `idle`, `starting`, `recording`, `paused`, `stopping
 | Platform | Status | Notes |
 |---|---|---|
 | **Windows** | ✅ Available | Windows 10 version 1903+; feature availability varies by Windows version |
+| **Linux** | 🧪 Preview | Ubuntu 24.04+, or another distribution with GStreamer 1.24 and PipeWire 1.0; video only |
 | **macOS** | 🗓️ Planned | Native implementation not yet available |
-| **Linux** | 🗓️ Planned | Native implementation not yet available |
 
-On unsupported platforms, recording calls report `RecorderErrorCode.unsupportedPlatform`.
+### Features by platform
+
+| Feature | Windows | Linux (X11) | Linux (Wayland) | macOS |
+| :--- | :---: | :---: | :---: | :---: |
+| Record a monitor | ✔️ | ✔️ | ✔️ ¹ | ❌ |
+| Record a window | ✔️ | ❌ | ✔️ ¹ | ❌ |
+| Record a region of a monitor | ✔️ | ❌ | ✔️ ¹ | ❌ |
+| List monitors and windows | ✔️ | Monitors only | ❌ | ❌ |
+| Choose the source in a system dialog | ❌ | ❌ | ✔️ | ❌ |
+| Frame rate, quality and resolution | ✔️ | ✔️ | ✔️ | ❌ |
+| Show or hide the cursor | ✔️ | ✔️ | ✔️ | ❌ |
+| Hide the capture border | ✔️ ² | — | — | ❌ |
+| Pause and resume | ✔️ | ✔️ | ✔️ | ❌ |
+| System audio and microphone | ✔️ | ❌ | ❌ | ❌ |
+| Separate audio file | ✔️ | ❌ | ❌ | ❌ |
+| Screenshots | ✔️ | ❌ | ❌ | ❌ |
+| Hardware H.264 encoder | ✔️ | ❌ | ❌ | ❌ |
+
+¹ The user chooses the monitor or window in the system dialog; an app cannot choose one itself.<br>
+² Windows 11. "—" means that the plugin draws no border there.
+
+Call `getCapabilities()` to get this information at run time. What a platform does not support fails with `RecorderErrorCode.unsupportedPlatform`; only `hardwareEncoder` is ignored on Linux.
 
 ---
 
 ## How It Works
+
+### Windows
 
 ```mermaid
 flowchart LR
@@ -310,12 +382,17 @@ CPU use at 1080p, 60 FPS (15 s recordings on an RTX 3050 laptop, % of one core):
 | Software (default) | ~32% | ~52% | ~91% | ~53% |
 | Hardware (`hardwareEncoder: true`) | ~4% | ~6% | ~7% | — |
 
+### Linux
+
+The plugin takes the picture from the X server (X11) or, in a Wayland session, from PipeWire through the screen cast portal of the desktop. GStreamer crops, scales and converts the frames on the CPU, encodes them with OpenH264 and writes the MP4 file.
+
 ---
 
 ## Known Limitations
 
 This is an early-stage native recording library. Please review these constraints before using it in production:
 
+- **Linux is a preview.** No audio, screenshots or hardware encoder yet, and on X11 no windows or regions: see [Features by platform](#features-by-platform). Videos are limited to about 4K (3840x2160).
 - **System audio comes from the default output device** as a whole: one app's audio cannot be recorded alone. If the default device changes during a recording, the old device is still recorded until it is unplugged.
 - **One audio track:** system audio and the microphone are mixed, with no volume controls.
 - **While paused,** the screen is still captured (nothing is written), so CPU use stays as it was.
@@ -327,7 +404,7 @@ This is an early-stage native recording library. Please review these constraints
 - **Software encoding is the default.** CPU consumption increases with frame rate, resolution, and screen activity.
 - **Hardware encoding is tested on NVIDIA only.** AMD and Intel encoders are used through the same Media Foundation interface and should work; if one cannot be used, the recording falls back to the software encoder (check `RecordingResult.encoder`).
 - **Bitrate is an average**, not a strict per-second limit; very short clips may be larger than expected.
-- **Each new window costs about one OS handle** for the life of the process (a Windows Graphics Capture limitation). Recording the same window again costs nothing.
+- **On Windows, each new window costs about one OS handle** for the life of the process (a Windows Graphics Capture limitation). Recording the same window again costs nothing.
 - **A minimized window** produces no new frames; the video repeats its last frame until it is restored.
 
 The recorder maintains a constant output frame rate by repeating the last frame when the display is static and skipping frames if the encoder falls behind.
@@ -349,7 +426,8 @@ The recorder maintains a constant output frame rate by repeating the last frame 
 | Screenshots (PNG, JPEG, WebP, clipboard) | ✅ |
 | Output resolution controls | ✅ |
 | Zero-copy GPU encoding | ✅ |
-| macOS and Linux backends | Planned |
+| Linux backend | Preview |
+| macOS backend | Planned |
 
 The roadmap is directional and may change as the project evolves.
 
@@ -359,7 +437,9 @@ The roadmap is directional and may change as the project evolves.
 
 ### Requirements
 
-Windows 10 version 1903 or later, Flutter, Visual Studio with **Desktop development with C++**, and a Windows 10/11 SDK. Enable Windows Developer Mode if Flutter requires symlink support.
+**Windows:** Windows 10 version 1903 or later, Flutter, Visual Studio with **Desktop development with C++**, and a Windows 10/11 SDK. Enable Windows Developer Mode if Flutter requires symlink support.
+
+**Linux:** Ubuntu 24.04 or later, Flutter with its Linux desktop requirements, and the packages from [Install](#1-install).
 
 ### Run the example
 
@@ -367,7 +447,7 @@ Windows 10 version 1903 or later, Flutter, Visual Studio with **Desktop developm
 git clone https://github.com/Roman-Dzerkal/desktop_screen_recorder.git
 cd desktop_screen_recorder/example
 flutter pub get
-flutter run -d windows
+flutter run -d windows   # or: -d linux
 ```
 
 ### Run tests
@@ -379,9 +459,12 @@ flutter test
 # Real-screen integration tests (from example/)
 cd example
 flutter test integration_test -d windows
+
+# On Linux, on a virtual screen (needs Xvfb)
+../linux/test/run_tests.sh flutter test integration_test -d linux
 ```
 
-Native Google Test coverage and repeated-recording stress tests are also part of the Windows development workflow. Tests that capture the screen require an interactive desktop session; the audio sync tests play a short beep on the default output device.
+Native Google Test coverage and repeated-recording stress tests are also part of the development workflow. Tests that capture the screen require an interactive desktop session; the audio sync tests play a short beep on the default output device.
 
 ---
 
@@ -389,7 +472,7 @@ Native Google Test coverage and repeated-recording stress tests are also part of
 
 **I'm open to collaboration!** 🤝
 
-If you work with Flutter, Dart, C++, Windows APIs, graphics capture, video encoding, or desktop tooling, I'd love to hear your ideas.
+If you work with Flutter, Dart, C++, Windows or Linux APIs, graphics capture, video encoding, or desktop tooling, I'd love to hear your ideas.
 
 Contributions are welcome in native backends, performance, API design, testing, documentation, and platform support.
 
