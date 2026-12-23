@@ -2,7 +2,7 @@
 //
 // Run on Windows: flutter test integration_test -d windows
 // Run on Linux, on a virtual X11 screen:
-//   ../linux/test/run_tests.sh flutter test integration_test -d linux
+//   DSR_TEST_WM=openbox ../linux/test/run_tests.sh flutter test integration_test -d linux
 
 import 'dart:io';
 
@@ -23,6 +23,7 @@ void main() {
 
   // Not implemented on Linux yet.
   final notOnLinux = Platform.isLinux;
+  final exe = Platform.isWindows ? '.exe' : '';
 
   testWidgets('records the primary monitor to an MP4 file',
       timeout: const Timeout(Duration(seconds: 30)), (tester) async {
@@ -61,7 +62,8 @@ void main() {
     // On Linux these tests run on X11, where the monitor is chosen by id.
     expect(capabilities.monitors, isTrue);
     expect(capabilities.systemPicker, isFalse);
-    expect(capabilities.windows, !notOnLinux);
+    expect(capabilities.windows, isTrue);
+    expect(capabilities.regions, isTrue);
     expect(capabilities.audio, !notOnLinux);
     expect(capabilities.screenshots, !notOnLinux);
   });
@@ -135,7 +137,7 @@ void main() {
   });
 
   testWidgets('records a region of the primary monitor',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final primary = (await recorder.getMonitors()).firstWhere((m) => m.isPrimary);
     final path = file('region.mp4');
@@ -161,12 +163,12 @@ void main() {
   });
 
   testWidgets('lists and records the app window',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final windows = await recorder.getWindows();
     expect(windows, isNotEmpty);
     final app = windows.firstWhere(
-      (w) => w.processName.toLowerCase() == 'desktop_screen_recorder_example.exe',
+      (w) => w.processName.toLowerCase() == 'desktop_screen_recorder_example$exe',
     );
     final finished = recorder.finishedRecordings.first;
 
