@@ -3,6 +3,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,12 @@ struct VideoFileInfo {
   std::string matrix;  // The YCbCr matrix tag.
   // Average Y, Cb, Cr of the first decoded frame, 8-bit studio range.
   double y = 0, cb = 0, cr = 0;
+  // Average Y of the darkest and the brightest frame.
+  double y_min = 0, y_max = 0;
+  // Of the compressed track.
+  double bitrate = 0;               // Bits per second.
+  std::vector<double> key_frames;   // Presentation times, seconds.
+  int64_t bytes = 0;
 };
 
 inline std::string FourCc(FourCharCode code) {
@@ -81,9 +88,45 @@ inline VideoFileInfo ReadVideoFile(const std::string& path) {
         info.cr = sum_cr / (w * h);
         CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
       }
-      if (pixels) ++info.frames;
+      if (pixels) {
+        CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+        const size_t w = CVPixelBufferGetWidthOfPlane(pixels, 0);
+        const size_t h = CVPixelBufferGetHeightOfPlane(pixels, 0);
+        double sum = 0;
+        for (size_t row = 0; row < h; ++row) {
+          const auto* luma = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pixels, 0)) +
+                             row * CVPixelBufferGetBytesPerRowOfPlane(pixels, 0);
+          for (size_t x = 0; x < w; ++x) sum += luma[x];
+        }
+        CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+        const double average = sum / (w * h);
+        info.y_min = info.frames == 0 ? average : std::min(info.y_min, average);
+        info.y_max = info.frames == 0 ? average : std::max(info.y_max, average);
+        ++info.frames;
+      }
       CFRelease(sample);
     }
+
+    // The compressed samples: sizes and sync samples.
+    AVAssetReader* raw_reader = [AVAssetReader assetReaderWithAsset:asset error:&error];
+    AVAssetReaderTrackOutput* raw = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track
+                                                                               outputSettings:nil];
+    [raw_reader addOutput:raw];
+    [raw_reader startReading];
+    while (CMSampleBufferRef sample = [raw copyNextSampleBuffer]) {
+      info.bytes += static_cast<int64_t>(CMSampleBufferGetTotalSampleSize(sample));
+      CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample, false);
+      const bool not_sync =
+          attachments && CFArrayGetCount(attachments) > 0 &&
+          CFDictionaryGetValue(
+              static_cast<CFDictionaryRef>(CFArrayGetValueAtIndex(attachments, 0)),
+              kCMSampleAttachmentKey_NotSync) == kCFBooleanTrue;
+      if (!not_sync && CMSampleBufferGetNumSamples(sample) > 0) {
+        info.key_frames.push_back(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)));
+      }
+      CFRelease(sample);
+    }
+    if (info.duration > 0) info.bitrate = info.bytes * 8 / info.duration;
   }
   return info;
 }

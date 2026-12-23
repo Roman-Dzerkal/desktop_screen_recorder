@@ -57,6 +57,25 @@ TEST_P(VtVideoEncoderTest, OneFrameIsAValidFile) {
   EXPECT_NEAR(file.duration, 1.0 / 30, 0.001);
 }
 
+// The sizes of large Mac displays at their original resolution: 4K, 5K
+// (Studio Display), 6K (Pro Display XDR), 8K.
+TEST_P(VtVideoEncoderTest, EncodesTheSizesOfLargeDisplays) {
+  for (const VideoSize size : {VideoSize{3840, 2160}, VideoSize{5120, 2880}, VideoSize{6016, 3384},
+                               VideoSize{7680, 4320}}) {
+    TempDir dir;
+    try {
+      const EncoderInfo info = Encode(dir.File("big.mp4"), GetParam(), 3, size);
+      const VideoFileInfo file = ReadVideoFile(dir.File("big.mp4"));
+      printf("%ux%u: %s, %d frames\n", size.width, size.height, info.name.c_str(), file.frames);
+      EXPECT_EQ(file.width, static_cast<int>(size.width));
+      EXPECT_EQ(file.frames, 3);
+    } catch (const RecorderErrorException& e) {
+      ADD_FAILURE() << size.width << "x" << size.height << ": " << e.what() << " "
+                    << e.error().message << " (" << e.error().hresult.value_or(0) << ")";
+    }
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(Encoders, VtVideoEncoderTest, ::testing::Values(false, true),
                          [](const auto& info) { return info.param ? "Hardware" : "Software"; });
 
