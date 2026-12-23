@@ -1,13 +1,16 @@
-#include "session_builder.h"
+#include "linux_session_factory.h"
 
 #include <string>
 #include <utility>
 
 #include "gst_audio_file_writer.h"
 #include "gst_frame_converter.h"
+#include "linux_recording_session.h"
 #include "openh264_encoder.h"
 
 namespace desktop_screen_recorder {
+
+namespace {
 
 SessionAudio BuildAudio(const RecordingOptions& options, const AudioSourceFactory& sources) {
   SessionAudio audio;
@@ -18,9 +21,18 @@ SessionAudio BuildAudio(const RecordingOptions& options, const AudioSourceFactor
   return audio;
 }
 
-std::unique_ptr<IRecordingSession> BuildSession(std::unique_ptr<ICaptureSource> capture,
-                                                SessionAudio audio,
-                                                const RecordingOptions& options) {
+}  // namespace
+
+LinuxSessionFactory::LinuxSessionFactory(std::shared_ptr<const ICaptureFactory> captures,
+                                         AudioSourceFactory audio)
+    : captures_(std::move(captures)), audio_(std::move(audio)) {}
+
+std::unique_ptr<IRecordingSession> LinuxSessionFactory::Create(
+    const RecordingOptions& options) const {
+  // First, because the capture may ask the user: a missing microphone must not
+  // cost them a choice.
+  SessionAudio audio = BuildAudio(options, audio_);
+  auto capture = captures_->Create(options.source, {options.show_cursor, options.fps});
   const VideoSize source = capture->size();
   auto processor = std::make_unique<GstFrameConverter>(
       FitResolution(source.width, source.height, options.resolution));

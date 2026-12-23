@@ -1,9 +1,10 @@
-#include "src/wayland_session_factory.h"
+#include "src/wayland_capture_factory.h"
 
 #include <gtest/gtest.h>
 
 #include <thread>
 
+#include "src/linux_session_factory.h"
 #include "test/fake_audio_source.h"
 #include "test/fake_screen_cast.h"
 #include "test/temp_dir.h"
@@ -16,7 +17,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-class WaylandSessionFactoryTest : public ::testing::Test {
+class WaylandCaptureFactoryTest : public ::testing::Test {
  protected:
   static RecordingOptions Options(CaptureTarget source, std::string path = "unused.mp4") {
     RecordingOptions options;
@@ -38,19 +39,21 @@ class WaylandSessionFactoryTest : public ::testing::Test {
   FakeScreenCast cast_;
   std::optional<RecorderError> audio_error_;
   std::shared_ptr<FakeTokenStore> tokens_ = std::make_shared<FakeTokenStore>();
-  WaylandSessionFactory factory_{std::make_shared<FakeScreenCastPortal>(&cast_),
-                                 std::make_shared<FakeStreamSource>(&cast_), tokens_,
-                                 [this](const AudioCaptureOptions&) {
-                                   if (audio_error_) throw RecorderErrorException(*audio_error_);
-                                   std::vector<std::unique_ptr<IAudioSource>> sources;
-                                   sources.push_back(std::make_unique<FakeAudioSource>());
-                                   return sources;
-                                 }};
+  // With the sessions, to see what fails before the dialog opens.
+  LinuxSessionFactory factory_{
+      std::make_shared<WaylandCaptureFactory>(std::make_shared<FakeScreenCastPortal>(&cast_),
+                                              std::make_shared<FakeStreamSource>(&cast_), tokens_),
+      [this](const AudioCaptureOptions&) {
+        if (audio_error_) throw RecorderErrorException(*audio_error_);
+        std::vector<std::unique_ptr<IAudioSource>> sources;
+        sources.push_back(std::make_unique<FakeAudioSource>());
+        return sources;
+      }};
 };
 
 }  // namespace
 
-TEST_F(WaylandSessionFactoryTest, RecordsWhatTheUserPicked) {
+TEST_F(WaylandCaptureFactoryTest, RecordsWhatTheUserPicked) {
   const TempDir dir;
   cast_.first_frame.emplace(320, 240, Rgb{0, 0, 0});
   cast_.first_frame->Fill({100, 50, 128, 96}, {200, 40, 40});
@@ -72,7 +75,7 @@ TEST_F(WaylandSessionFactoryTest, RecordsWhatTheUserPicked) {
   }
 }
 
-TEST_F(WaylandSessionFactoryTest, MonitorWithoutIdAsksForAMonitor) {
+TEST_F(WaylandCaptureFactoryTest, MonitorWithoutIdAsksForAMonitor) {
   RecordingOptions options = Options(MonitorTarget{});
   options.show_cursor = false;
   EXPECT_EQ(CreateError(options), std::nullopt);
@@ -84,7 +87,7 @@ TEST_F(WaylandSessionFactoryTest, MonitorWithoutIdAsksForAMonitor) {
   EXPECT_EQ(tokens_->saved, 0);
 }
 
-TEST_F(WaylandSessionFactoryTest, PickerAsksForMonitorsAndWindowsEveryTime) {
+TEST_F(WaylandCaptureFactoryTest, PickerAsksForMonitorsAndWindowsEveryTime) {
   tokens_->token = "old";
   EXPECT_EQ(CreateError(Options(SystemPickerTarget{})), std::nullopt);
   ASSERT_EQ(cast_.requests.size(), 1u);
@@ -96,7 +99,7 @@ TEST_F(WaylandSessionFactoryTest, PickerAsksForMonitorsAndWindowsEveryTime) {
   EXPECT_EQ(tokens_->token, "old");
 }
 
-TEST_F(WaylandSessionFactoryTest, ReusedSelectionPassesTheTokenAndKeepsTheNextOne) {
+TEST_F(WaylandCaptureFactoryTest, ReusedSelectionPassesTheTokenAndKeepsTheNextOne) {
   tokens_->token = "first";
   cast_.restore_token = "second";
   EXPECT_EQ(CreateError(Options(SystemPickerTarget{true})), std::nullopt);
@@ -105,14 +108,14 @@ TEST_F(WaylandSessionFactoryTest, ReusedSelectionPassesTheTokenAndKeepsTheNextOn
   EXPECT_EQ(tokens_->token, "second");
 }
 
-TEST_F(WaylandSessionFactoryTest, CancelledDialogKeepsTheRememberedSelection) {
+TEST_F(WaylandCaptureFactoryTest, CancelledDialogKeepsTheRememberedSelection) {
   tokens_->token = "first";
   cast_.open_error = RecorderError{ErrorCode::kSelectionCancelled, "", std::nullopt};
   EXPECT_EQ(CreateError(Options(SystemPickerTarget{true})), ErrorCode::kSelectionCancelled);
   EXPECT_EQ(tokens_->token, "first");
 }
 
-TEST_F(WaylandSessionFactoryTest, RegionIsCutFromThePickedMonitor) {
+TEST_F(WaylandCaptureFactoryTest, RegionIsCutFromThePickedMonitor) {
   EXPECT_EQ(CreateError(Options(RegionTarget{"", {0, 0, 64, 48}})), std::nullopt);
   EXPECT_FALSE(cast_.requests.at(0).windows);
   cast_.first_frame.emplace(64, 48, Rgb{0, 0, 0});
@@ -120,7 +123,7 @@ TEST_F(WaylandSessionFactoryTest, RegionIsCutFromThePickedMonitor) {
   EXPECT_EQ(cast_.sessions, 0);
 }
 
-TEST_F(WaylandSessionFactoryTest, SourcesWithAnIdAreUnsupportedWithoutADialog) {
+TEST_F(WaylandCaptureFactoryTest, SourcesWithAnIdAreUnsupportedWithoutADialog) {
   for (const CaptureTarget& target :
        {CaptureTarget(MonitorTarget{"DP-1"}), CaptureTarget(WindowTarget{7}),
         CaptureTarget(RegionTarget{"DP-1", {0, 0, 10, 10}})}) {
@@ -129,7 +132,7 @@ TEST_F(WaylandSessionFactoryTest, SourcesWithAnIdAreUnsupportedWithoutADialog) {
   EXPECT_TRUE(cast_.requests.empty());
 }
 
-TEST_F(WaylandSessionFactoryTest, FailsBeforeTheDialogWhenItCannotRecord) {
+TEST_F(WaylandCaptureFactoryTest, FailsBeforeTheDialogWhenItCannotRecord) {
   RecordingOptions options = Options(SystemPickerTarget{});
   options.audio = AudioCaptureOptions{true, std::nullopt, "sound.mp3"};
   EXPECT_EQ(CreateError(options), ErrorCode::kInvalidOutputPath);

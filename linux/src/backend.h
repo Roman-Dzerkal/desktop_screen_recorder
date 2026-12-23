@@ -22,8 +22,8 @@ struct Backend {
   std::shared_ptr<const IAudioDeviceProvider> audio_devices;
   std::shared_ptr<IScreenshotTaker> screenshots;
   RecorderController::SessionFactory session_factory;
-  // Ends a session_factory call that waits for the user. May be empty.
-  std::function<void()> cancel_selection;
+  // Ends a call that waits for the user or for the UI thread. May be empty.
+  std::function<void()> cancel_waiting;
 };
 
 // Chooses them for the display server. Call it on the UI thread.

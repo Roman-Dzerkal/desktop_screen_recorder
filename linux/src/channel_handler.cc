@@ -60,7 +60,7 @@ ChannelHandler::ChannelHandler(std::unique_ptr<IUiDispatcher> dispatcher,
 
 ChannelHandler::~ChannelHandler() {
   // The controller waits for its current task, which may wait for the user.
-  if (backend_.cancel_selection) backend_.cancel_selection();
+  if (backend_.cancel_waiting) backend_.cancel_waiting();
 }
 
 void ChannelHandler::HandleMethodCall(std::string_view method, FlValue* arguments, Reply reply) {

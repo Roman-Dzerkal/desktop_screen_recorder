@@ -8,9 +8,9 @@
 #include "src/randr_monitor_provider.h"
 #include "src/x11_grabber.h"
 #include "src/x11_monitor_source.h"
-#include "src/x11_session_factory.h"
 #include "test/capture_probe.h"
 #include "test/temp_dir.h"
+#include "test/x11_sessions.h"
 #include "test/x11_test_screen.h"
 
 namespace desktop_screen_recorder {
@@ -207,8 +207,7 @@ TEST_F(X11CaptureTest, RecordsAMonitorToAFile) {
   options.source = MonitorTarget{"SECOND"};
   options.show_cursor = false;
   options.resolution = VideoResolution::kP720;
-  auto session =
-      X11SessionFactory(std::make_shared<RandrMonitorProvider>(), nullptr).Create(options);
+  auto session = X11Sessions().Create(options);
   std::atomic<int> errors = 0;
   session->Start(options, [&](const RecorderError&) { ++errors; }, nullptr);
   std::this_thread::sleep_for(1s);
@@ -241,8 +240,7 @@ TEST_F(X11CaptureTest, RecordsARegionOfAMonitor) {
   options.fps = 30;
   options.source = RegionTarget{"SECOND", {100, 50, 321, 241}};
   options.show_cursor = false;
-  auto session =
-      X11SessionFactory(std::make_shared<RandrMonitorProvider>(), nullptr).Create(options);
+  auto session = X11Sessions().Create(options);
   session->Start(options, nullptr, nullptr);
   std::this_thread::sleep_for(300ms);
   session->Stop();
@@ -260,8 +258,7 @@ TEST_F(X11CaptureTest, AnUnpluggedMonitorEndsTheRecording) {
   options.output_path = dir.File("video.mp4");
   options.fps = 30;
   options.source = MonitorTarget{"SECOND"};
-  auto session =
-      X11SessionFactory(std::make_shared<RandrMonitorProvider>(), nullptr).Create(options);
+  auto session = X11Sessions().Create(options);
   std::atomic<bool> closed = false;
   session->Start(options, nullptr, [&] { closed = true; });
   screen_->RemoveMonitor("SECOND");
@@ -272,7 +269,7 @@ TEST_F(X11CaptureTest, AnUnpluggedMonitorEndsTheRecording) {
 }
 
 TEST_F(X11CaptureTest, FactoryRejectsWhatCannotBeRecorded) {
-  X11SessionFactory factory(std::make_shared<RandrMonitorProvider>(), NoMicrophone);
+  const LinuxSessionFactory factory = X11Sessions(NoMicrophone);
   RecordingOptions options;
   options.fps = 30;
   const auto code = [&] {

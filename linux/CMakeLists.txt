@@ -23,6 +23,9 @@ list(APPEND PLUGIN_SOURCES
   "src/audio_track.h"
   "src/backend.cc"
   "src/backend.h"
+  "src/capture_factory.h"
+  "src/capture_frame_grabber.cc"
+  "src/capture_frame_grabber.h"
   "src/capture_source.h"
   "src/channel_codec.cc"
   "src/channel_codec.h"
@@ -43,13 +46,22 @@ list(APPEND PLUGIN_SOURCES
   "src/gst_audio_file_writer.h"
   "src/gst_frame_converter.cc"
   "src/gst_frame_converter.h"
+  "src/gst_image_encoder.cc"
+  "src/gst_image_encoder.h"
   "src/gst_pipeline.cc"
   "src/gst_pipeline.h"
   "src/gst_ptr.h"
+  "src/gtk_image_clipboard.cc"
+  "src/gtk_image_clipboard.h"
+  "src/image_converter.cc"
+  "src/image_converter.h"
+  "src/image_encoder.cc"
   "src/latest_frame_slot.cc"
   "src/latest_frame_slot.h"
   "src/linux_recording_session.cc"
   "src/linux_recording_session.h"
+  "src/linux_session_factory.cc"
+  "src/linux_session_factory.h"
   "src/main_context_dispatcher.cc"
   "src/main_context_dispatcher.h"
   "src/media_clock.h"
@@ -80,15 +92,17 @@ list(APPEND PLUGIN_SOURCES
   "src/screen_cast_capture.h"
   "src/screen_cast_portal.cc"
   "src/screen_cast_portal.h"
-  "src/session_builder.cc"
-  "src/session_builder.h"
+  "src/screenshot_service.cc"
+  "src/screenshot_service.h"
   "src/stream_source.cc"
   "src/stream_source.h"
   "src/unsupported_backend.h"
   "src/video_encoder.h"
-  "src/wayland_session_factory.cc"
-  "src/wayland_session_factory.h"
+  "src/wayland_capture_factory.cc"
+  "src/wayland_capture_factory.h"
   "src/window_provider.h"
+  "src/x11_capture_factory.cc"
+  "src/x11_capture_factory.h"
   "src/x11_composite.cc"
   "src/x11_composite.h"
   "src/x11_cursor.cc"
@@ -97,8 +111,6 @@ list(APPEND PLUGIN_SOURCES
   "src/x11_grabber.h"
   "src/x11_monitor_source.cc"
   "src/x11_monitor_source.h"
-  "src/x11_session_factory.cc"
-  "src/x11_session_factory.h"
   "src/x11_window_provider.cc"
   "src/x11_window_provider.h"
   "src/x11_window_query.cc"
@@ -211,6 +223,7 @@ add_executable(${TEST_RUNNER}
   test/arrival_clock_test.cc
   test/audio_test_utils.cc
   test/audio_test_utils.h
+  test/capture_frame_grabber_test.cc
   test/capture_probe.h
   test/channel_handler_test.cc
   test/cursor_overlay_test.cc
@@ -223,6 +236,9 @@ add_executable(${TEST_RUNNER}
   test/fake_screen_cast.h
   test/gst_audio_file_writer_test.cc
   test/gst_frame_converter_test.cc
+  test/gst_image_encoder_test.cc
+  test/gtk_image_clipboard_test.cc
+  test/image_test_utils.h
   test/linux_recording_session_test.cc
   test/main_context_dispatcher_test.cc
   test/openh264_encoder_test.cc
@@ -232,13 +248,15 @@ add_executable(${TEST_RUNNER}
   test/restore_token_store_test.cc
   test/screen_cast_capture_test.cc
   test/screen_cast_portal_test.cc
+  test/screenshot_service_test.cc
   test/temp_dir.h
   test/unsupported_backend_test.cc
   test/video_test_utils.cc
   test/video_test_utils.h
   test/wayland_acceptance_test.cc
-  test/wayland_session_factory_test.cc
+  test/wayland_capture_factory_test.cc
   test/x11_capture_test.cc
+  test/x11_sessions.h
   test/x11_test_screen.h
   test/x11_test_window.h
   test/x11_window_test.cc
