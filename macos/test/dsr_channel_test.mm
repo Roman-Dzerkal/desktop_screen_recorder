@@ -47,18 +47,11 @@ TEST(DSRChannelTest, CapabilitiesTellWhatIsImplemented) {
     @"regions" : @YES,
     @"systemPicker" : @YES,
     @"audio" : @YES,
-    @"screenshots" : @NO,
+    @"screenshots" : @YES,
     @"hardwareEncoder" : @YES,
   };
   EXPECT_NSEQ(capabilities, expected);
 
-  EXPECT_NSEQ(ErrorCode(Call(channel, @"takeScreenshot", @{
-                 @"source" : @{@"type" : @"monitor"},
-                 @"destination" : @{@"type" : @"clipboard"},
-                 @"format" : @"png",
-                 @"quality" : @90,
-               })),
-              @"unsupportedPlatform");
   NSDictionary* start = @{
     @"outputPath" : @"/tmp/a.mp4",
     @"fps" : @30,
@@ -78,6 +71,25 @@ TEST(DSRChannelTest, ListsTheMonitors) {
   EXPECT_NSEQ(primary[@"isPrimary"], @YES);
   EXPECT_GT([primary[@"width"] intValue], 0);
   EXPECT_GT([primary[@"id"] length], 0u);
+}
+
+TEST(DSRChannelTest, TakesAScreenshotToAFile) {
+  DSRChannel* channel = [[DSRChannel alloc] init];
+  NSString* path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"dsr channel shot.png"];
+  NSDictionary* shot = Call(channel, @"takeScreenshot", @{
+    @"source" : @{@"type" : @"monitor"},
+    @"destination" : @{@"type" : @"file", @"path" : path},
+    @"format" : @"png",
+    @"quality" : @90,
+    @"showCursor" : @NO,
+    @"resolution" : @"p720",
+  });
+  ASSERT_TRUE([shot isKindOfClass:[NSDictionary class]]) << ErrorCode(shot).UTF8String;
+  EXPECT_NSEQ(shot[@"path"], path);
+  EXPECT_LE([shot[@"height"] intValue], 720);
+  EXPECT_GT([shot[@"width"] intValue], 0);
+  EXPECT_TRUE([NSFileManager.defaultManager fileExistsAtPath:path]);
+  [NSFileManager.defaultManager removeItemAtPath:path error:nil];
 }
 
 // The default microphone first; a Mac mini without one has an empty list.

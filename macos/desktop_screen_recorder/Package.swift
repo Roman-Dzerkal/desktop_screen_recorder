@@ -36,7 +36,9 @@ let package = Package(
         .linkedFramework("CoreGraphics"),
         .linkedFramework("CoreMedia"),
         .linkedFramework("CoreVideo"),
+        .linkedFramework("ImageIO"),
         .linkedFramework("ScreenCaptureKit"),
+        .linkedFramework("UniformTypeIdentifiers"),
         .linkedFramework("VideoToolbox"),
       ]),
     // libwebp 1.5.0 (BSD), the parts that encode WebP; see its README.md.
