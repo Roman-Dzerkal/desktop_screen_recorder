@@ -50,6 +50,18 @@ class MockDesktopScreenRecorderPlatform
   Future<List<AudioDevice>> getAudioDevices() async => const [_microphone];
 
   @override
+  Future<bool> hasScreenRecordingPermission() async {
+    calls.add('hasPermission');
+    return false;
+  }
+
+  @override
+  Future<bool> requestScreenRecordingPermission() async {
+    calls.add('requestPermission');
+    return true;
+  }
+
+  @override
   Future<void> pauseRecording() async => calls.add('pause');
 
   @override
@@ -270,6 +282,12 @@ void main() {
       expect(await recorder.getState(), RecordingState.idle);
       expect(await recorder.states.first, RecordingState.idle);
       expect(await recorder.finishedRecordings.first, _result);
+    });
+
+    test('permission calls delegate to the platform', () async {
+      expect(await recorder.hasScreenRecordingPermission(), isFalse);
+      expect(await recorder.requestScreenRecordingPermission(), isTrue);
+      expect(fakePlatform.calls, ['hasPermission', 'requestPermission']);
     });
   });
 

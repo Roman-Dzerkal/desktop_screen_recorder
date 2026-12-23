@@ -41,6 +41,26 @@ class DesktopScreenRecorder {
   /// to the user. The answer does not change while the app runs.
   Future<RecorderCapabilities> getCapabilities() => _platform.getCapabilities();
 
+  /// Whether the app may record the screen. Asks nothing of the user.
+  ///
+  /// On macOS this is the Screen Recording permission in System Settings >
+  /// Privacy & Security; without it, recordings and screenshots of monitors,
+  /// windows and regions fail. `SystemPickerSource` needs no permission. On
+  /// Windows and Linux there is no such permission and the answer is always
+  /// `true`.
+  Future<bool> hasScreenRecordingPermission() => _platform.hasScreenRecordingPermission();
+
+  /// Asks the user for the permission of [hasScreenRecordingPermission] and
+  /// returns whether the app has it now.
+  ///
+  /// macOS shows its dialog only the first time an app asks; afterwards this
+  /// only checks. The dialog sends the user to System Settings, so the answer
+  /// is usually `false` at first: check again later with
+  /// [hasScreenRecordingPermission]. Some apps must be restarted before the
+  /// permission takes effect.
+  Future<bool> requestScreenRecordingPermission() =>
+      _platform.requestScreenRecordingPermission();
+
   /// Monitors that can be recorded, primary first. Pass a [Monitor.id] to
   /// `MonitorSource` or `RegionSource`.
   ///
