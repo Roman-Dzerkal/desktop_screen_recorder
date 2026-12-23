@@ -17,11 +17,8 @@ namespace test {
 // A private D-Bus session bus (needs dbus-daemon).
 class PrivateBus {
  public:
-  PrivateBus() : bus_(g_test_dbus_new(G_TEST_DBUS_NONE)) { g_test_dbus_up(bus_); }
-  ~PrivateBus() {
-    g_test_dbus_down(bus_);
-    g_object_unref(bus_);
-  }
+  PrivateBus();
+  ~PrivateBus();
   PrivateBus(const PrivateBus&) = delete;
   PrivateBus& operator=(const PrivateBus&) = delete;
 
@@ -29,6 +26,18 @@ class PrivateBus {
   GDBusConnection* Connect() const;
 
  private:
+  // GTestDBus removes these variables when it starts and when it stops; other
+  // tests of the same process need them.
+  struct Variable {
+    const char* name;
+    std::optional<std::string> value;
+  };
+  static Variable Read(const char* name);
+  static void Restore(const Variable& variable);
+
+  const Variable display_ = Read("DISPLAY");
+  const Variable runtime_dir_ = Read("XDG_RUNTIME_DIR");
+  const Variable session_bus_ = Read("DBUS_SESSION_BUS_ADDRESS");
   GTestDBus* bus_;
 };
 

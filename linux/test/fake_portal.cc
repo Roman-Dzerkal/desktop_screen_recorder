@@ -54,6 +54,29 @@ std::string Lookup(GVariant* options, const char* key) {
 
 }  // namespace
 
+PrivateBus::PrivateBus() : bus_(g_test_dbus_new(G_TEST_DBUS_NONE)) {
+  g_test_dbus_up(bus_);
+  Restore(display_);
+  Restore(runtime_dir_);
+}
+
+PrivateBus::~PrivateBus() {
+  g_test_dbus_down(bus_);
+  g_object_unref(bus_);
+  Restore(display_);
+  Restore(runtime_dir_);
+  Restore(session_bus_);
+}
+
+PrivateBus::Variable PrivateBus::Read(const char* name) {
+  const char* value = g_getenv(name);
+  return {name, value ? std::optional<std::string>(value) : std::nullopt};
+}
+
+void PrivateBus::Restore(const Variable& variable) {
+  if (variable.value) g_setenv(variable.name, variable.value->c_str(), TRUE);
+}
+
 GDBusConnection* PrivateBus::Connect() const {
   GError* error = nullptr;
   GDBusConnection* connection = g_dbus_connection_new_for_address_sync(
