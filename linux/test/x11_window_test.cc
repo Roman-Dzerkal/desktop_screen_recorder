@@ -273,7 +273,8 @@ TEST_F(X11WindowTest, RecordsAWindowThatIsResizedAndClosed) {
   options.fps = 30;
   options.source = WindowTarget{window.id()};
   options.show_cursor = false;
-  auto session = X11SessionFactory(std::make_shared<RandrMonitorProvider>()).Create(options);
+  auto session =
+      X11SessionFactory(std::make_shared<RandrMonitorProvider>(), nullptr).Create(options);
   std::atomic<bool> closed = false;
   session->Start(options, nullptr, [&] { closed = true; });
   std::this_thread::sleep_for(500ms);

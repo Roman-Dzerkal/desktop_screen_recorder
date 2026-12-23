@@ -8,13 +8,22 @@
 #include <optional>
 #include <thread>
 
+#include "audio_file_writer.h"
+#include "audio_recorder.h"
+#include "audio_sink_fanout.h"
 #include "capture_source.h"
 #include "frame_processor.h"
 #include "latest_frame_slot.h"
+#include "media_encoder.h"
 #include "recording_session_interface.h"
-#include "video_encoder.h"
 
 namespace desktop_screen_recorder {
+
+// The audio of a recording; empty for a silent video.
+struct SessionAudio {
+  std::unique_ptr<AudioRecorder> recorder;
+  std::unique_ptr<IAudioFileWriter> file;  // Gets the same track. May be null.
+};
 
 // One recording: connects a capture source to a video encoder through a
 // frame processor (crop, scale and convert).
@@ -26,7 +35,7 @@ class LinuxRecordingSession final : public IRecordingSession {
  public:
   LinuxRecordingSession(std::unique_ptr<ICaptureSource> capture,
                         std::unique_ptr<IFrameProcessor> processor,
-                        std::unique_ptr<IVideoEncoder> encoder);
+                        std::unique_ptr<IMediaEncoder> encoder, SessionAudio audio = {});
 
   // Stops without finalizing if still running.
   ~LinuxRecordingSession() override;
@@ -42,15 +51,20 @@ class LinuxRecordingSession final : public IRecordingSession {
   RecordingSummary Stop() override;
 
  private:
+  std::optional<AudioStreamConfig> AudioConfig(VideoQuality quality) const;
   void Run();
   void Halt();
+  void FinishAudio(int64_t duration_hns);
   void Fail(const RecorderError& error);
   void OnSourceClosed();
   int64_t TimestampHns(int64_t frame_index) const;
 
   // The slot is first: it outlives the capture that fills it.
   LatestFrameSlot slot_;
-  std::unique_ptr<IVideoEncoder> encoder_;
+  std::unique_ptr<IMediaEncoder> encoder_;
+  std::unique_ptr<IAudioFileWriter> audio_file_;
+  std::optional<AudioSinkFanout> audio_sink_;  // To the encoder and the file.
+  std::unique_ptr<AudioRecorder> audio_;       // Writes to the sink.
   std::unique_ptr<IFrameProcessor> processor_;
   std::unique_ptr<ICaptureSource> capture_;
 

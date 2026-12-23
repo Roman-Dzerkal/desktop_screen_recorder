@@ -4,8 +4,10 @@
 #include <gst/gst.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
+#include "audio_sink.h"
 #include "encoder_info.h"
 #include "geometry.h"
 
@@ -16,6 +18,7 @@ struct VideoEncoderConfig {
   VideoSize size;  // Even.
   uint32_t fps;
   uint32_t bitrate;  // Target bits per second; must be positive.
+  std::optional<AudioStreamConfig> audio = std::nullopt;  // An audio track if set.
 };
 
 // Encodes I420 frames (see EncoderInputInfo()) into a video file.

@@ -9,6 +9,7 @@
 
 #include "src/gst_frame_converter.h"
 #include "src/media_time.h"
+#include "test/audio_test_utils.h"
 #include "test/temp_dir.h"
 #include "test/video_test_utils.h"
 
@@ -97,6 +98,23 @@ TEST(OpenH264EncoderTest, KeepsGapsInTheTimeline) {
   ASSERT_EQ(video.frames.size(), 4u);
   EXPECT_NEAR(video.frames[2].seconds, 5.0 / kFps, 0.001);
   EXPECT_NEAR(video.seconds, 7.0 / kFps, 0.001);
+}
+
+TEST(OpenH264EncoderTest, WritesAnAacTrack) {
+  const TempDir dir;
+  const GstBufferPtr frame = Solid({90, 90, 90});
+  OpenH264Encoder encoder;
+  encoder.Open({dir.File("a.mp4"), kSize, kFps, 2'000'000, AudioStreamConfig{48000, 2, 128'000}});
+  // The audio comes a second later than the video, which must not wait.
+  for (int i = 0; i < 60; ++i) encoder.WriteFrame(frame.get(), Hns(i), Hns(i + 1) - Hns(i));
+  const std::vector<float> silence(48000 * 2);
+  encoder.WriteAudio(silence.data(), 48000, 0);
+  encoder.WriteAudio(Tone(1000, 1).data(), 48000, kHnsPerSecond);
+  encoder.Finalize();
+  EXPECT_EQ(DecodeMp4(dir.File("a.mp4")).frames.size(), 60u);
+  const DecodedAudio audio = DecodeAudio(dir.File("a.mp4"));
+  EXPECT_NEAR(audio.FindTone(1000), 1.0, 0.006);
+  EXPECT_NEAR(audio.seconds(), 2.0, 0.045);
 }
 
 TEST(OpenH264EncoderTest, FollowsTheBitrate) {

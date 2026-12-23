@@ -6,7 +6,6 @@
 #include "polled_capture.h"
 #include "randr_monitor_provider.h"
 #include "region_capture.h"
-#include "session_builder.h"
 #include "x11_monitor_source.h"
 #include "x11_window_source.h"
 
@@ -24,16 +23,17 @@ std::unique_ptr<ICaptureSource> CaptureMonitor(const RecordingOptions& options,
 
 }  // namespace
 
-X11SessionFactory::X11SessionFactory(std::shared_ptr<const IMonitorProvider> monitors)
-    : monitors_(std::move(monitors)) {}
+X11SessionFactory::X11SessionFactory(std::shared_ptr<const IMonitorProvider> monitors,
+                                     AudioSourceFactory audio)
+    : monitors_(std::move(monitors)), audio_(std::move(audio)) {}
 
 std::unique_ptr<IRecordingSession> X11SessionFactory::Create(
     const RecordingOptions& options) const {
-  CheckRecordingOptions(options);
+  SessionAudio audio = BuildAudio(options, audio_);
   return BuildSession(
       std::visit([&](const auto& target) { return CreateCapture(options, target); },
                  options.source),
-      options);
+      std::move(audio), options);
 }
 
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(

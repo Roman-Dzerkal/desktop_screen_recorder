@@ -23,6 +23,8 @@ void main() {
 
   // Not implemented on Linux yet.
   final notOnLinux = Platform.isLinux;
+  // run_tests.sh starts a virtual sound card if pulseaudio is installed.
+  final noAudio = Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE');
   final exe = Platform.isWindows ? '.exe' : '';
 
   testWidgets('records the primary monitor to an MP4 file',
@@ -64,7 +66,7 @@ void main() {
     expect(capabilities.systemPicker, isFalse);
     expect(capabilities.windows, isTrue);
     expect(capabilities.regions, isTrue);
-    expect(capabilities.audio, !notOnLinux);
+    expect(capabilities.audio, isTrue);
     expect(capabilities.screenshots, !notOnLinux);
   });
 
@@ -203,7 +205,7 @@ void main() {
   });
 
   testWidgets('records the system audio',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: noAudio, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final path = file('audio.mp4');
     await recorder.startRecording(RecordingOptions(
@@ -218,7 +220,7 @@ void main() {
   });
 
   testWidgets('also saves the audio track to a separate file',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: noAudio, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     for (final extension in ['m4a', 'wav']) {
       final path = file('separate_$extension.mp4');
@@ -242,7 +244,7 @@ void main() {
   });
 
   testWidgets('lists microphones and records one mixed with the system audio',
-      skip: notOnLinux, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
+      skip: noAudio, timeout: const Timeout(Duration(seconds: 30)), (tester) async {
     final recorder = DesktopScreenRecorder();
     final devices = await recorder.getAudioDevices();
     expect(devices.where((d) => d.isDefault).length, lessThanOrEqualTo(1));
@@ -348,7 +350,7 @@ void main() {
     );
     await recorder.startRecording(RecordingOptions(
       outputPath: path,
-      audio: notOnLinux ? null : const AudioOptions(systemAudio: true),
+      audio: noAudio ? null : const AudioOptions(systemAudio: true),
     ));
     await expectLater(
       recorder.resumeRecording(),

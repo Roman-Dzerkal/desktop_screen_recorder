@@ -1,5 +1,7 @@
 #include "backend.h"
 
+#include "pulse_audio_device_provider.h"
+#include "pulse_audio_sources.h"
 #include "randr_monitor_provider.h"
 #include "restore_token_store.h"
 #include "screen_cast_portal.h"
@@ -23,15 +25,31 @@ Backend CreateUnsupportedBackend() {
   return backend;
 }
 
-Backend CreateX11Backend() {
+// What does not depend on the display server.
+Backend CreateCommonBackend() {
   Backend backend = CreateUnsupportedBackend();
+  backend.capabilities.audio = true;
+  backend.audio_devices = std::make_shared<const PulseAudioDeviceProvider>();
+  return backend;
+}
+
+AudioSourceFactory AudioSources(const Backend& backend) {
+  return [devices = backend.audio_devices](const AudioCaptureOptions& options) {
+    return CreatePulseAudioSources(options, *devices);
+  };
+}
+
+Backend CreateX11Backend() {
+  Backend backend = CreateCommonBackend();
   backend.capabilities.monitors = true;
   backend.capabilities.windows = true;
   backend.capabilities.regions = true;
   backend.monitors = std::make_shared<const RandrMonitorProvider>();
   backend.windows = std::make_shared<const X11WindowProvider>();
-  backend.session_factory = [factory = X11SessionFactory(backend.monitors)](
-                                const RecordingOptions& options) { return factory.Create(options); };
+  X11SessionFactory factory(backend.monitors, AudioSources(backend));
+  backend.session_factory = [factory](const RecordingOptions& options) {
+    return factory.Create(options);
+  };
   return backend;
 }
 
@@ -39,7 +57,7 @@ Backend CreateWaylandBackend() {
   static constexpr char kNoLists[] =
       "An app cannot see the monitors and windows of a Wayland session. Use SystemPickerSource to "
       "let the user choose.";
-  Backend backend = CreateUnsupportedBackend();
+  Backend backend = CreateCommonBackend();
   backend.capabilities.regions = true;
   backend.capabilities.system_picker = true;
   backend.monitors = std::make_shared<const UnsupportedMonitorProvider>(kNoLists);
@@ -48,7 +66,8 @@ Backend CreateWaylandBackend() {
   backend.session_factory =
       [factory = WaylandSessionFactory(
            portal, std::make_shared<const PipeWireStreamSource>(),
-           std::make_shared<FileRestoreTokenStore>(DefaultRestoreTokenPath()))](
+           std::make_shared<FileRestoreTokenStore>(DefaultRestoreTokenPath()),
+           AudioSources(backend))](
           const RecordingOptions& options) { return factory.Create(options); };
   backend.cancel_selection = [portal] { portal->Cancel(); };
   return backend;

@@ -8,6 +8,8 @@ namespace desktop_screen_recorder {
 
 namespace {
 
+constexpr auto kFinishTimeout = std::chrono::seconds(60);
+
 RecorderError ErrorFromMessage(GstMessage* message) {
   GError* error = nullptr;
   gst_message_parse_error(message, &error, nullptr);
@@ -17,6 +19,12 @@ RecorderError ErrorFromMessage(GstMessage* message) {
   }
   g_error_free(error);
   return result;
+}
+
+void Link(GstElement* from, GstElement* to) {
+  if (gst_element_link(from, to)) return;
+  throw RecorderErrorException(ErrorCode::kRecordingFailed,
+                               "GStreamer elements could not be linked.");
 }
 
 }  // namespace
@@ -41,16 +49,19 @@ GstElementPtr MakeGstElement(const char* factory, const char* package, ErrorCode
   return GstElementPtr(element);
 }
 
+GstElementPtr MakeFileSink(const std::string& path) {
+  GstElementPtr sink =
+      MakeGstElement("filesink", "libgstreamer1.0-0", ErrorCode::kEncoderUnavailable);
+  g_object_set(sink.get(), "location", path.c_str(), "sync", FALSE, "async", FALSE, nullptr);
+  return sink;
+}
+
 GstPipeline::GstPipeline(std::initializer_list<GstElement*> elements, ErrorHandler on_error)
     : pipeline_(gst_pipeline_new(nullptr)), on_error_(std::move(on_error)) {
   gst_object_ref_sink(pipeline_.get());
   GstElement* previous = nullptr;
   for (GstElement* element : elements) {
-    gst_bin_add(GST_BIN(pipeline_.get()), element);
-    if (previous && !gst_element_link(previous, element)) {
-      throw RecorderErrorException(ErrorCode::kRecordingFailed,
-                                   "GStreamer elements could not be linked.");
-    }
+    Add(element, previous);
     previous = element;
   }
   GstBus* bus = gst_element_get_bus(pipeline_.get());
@@ -59,6 +70,20 @@ GstPipeline::GstPipeline(std::initializer_list<GstElement*> elements, ErrorHandl
 }
 
 GstPipeline::~GstPipeline() { Stop(); }
+
+void GstPipeline::Add(GstElement* element, GstElement* previous) {
+  gst_bin_add(GST_BIN(pipeline_.get()), element);
+  if (previous) Link(previous, element);
+}
+
+void GstPipeline::AddBranch(const std::vector<GstElement*>& elements, GstElement* target) {
+  GstElement* previous = nullptr;
+  for (GstElement* element : elements) {
+    Add(element, previous);
+    previous = element;
+  }
+  Link(previous, target);
+}
 
 void GstPipeline::Play() {
   if (gst_element_set_state(pipeline_.get(), GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE) return;
@@ -76,6 +101,26 @@ std::optional<RecorderError> GstPipeline::error() const {
 bool GstPipeline::WaitForEnd(std::chrono::milliseconds timeout) {
   std::unique_lock lock(mutex_);
   return ended_.wait_for(lock, timeout, [this] { return end_of_stream_ || error_; });
+}
+
+void GstPipeline::CheckFlow(GstFlowReturn flow, const char* what) const {
+  if (const auto first = error()) throw RecorderErrorException(*first);
+  if (flow == GST_FLOW_OK) return;
+  throw RecorderErrorException(ErrorCode::kRecordingFailed,
+                               std::string("The encoder did not accept the ") + what + ": " +
+                                   gst_flow_get_name(flow) + ".");
+}
+
+void GstPipeline::Finish(const char* what) {
+  const bool ended = WaitForEnd(kFinishTimeout);
+  Stop();
+  if (const auto first = error()) {
+    throw RecorderErrorException(ErrorCode::kFinalizationFailed, first->message, first->hresult);
+  }
+  if (!ended) {
+    throw RecorderErrorException(ErrorCode::kFinalizationFailed,
+                                 std::string("The ") + what + " file was not completed in time.");
+  }
 }
 
 GstBusSyncReply GstPipeline::OnMessage(GstBus*, GstMessage* message, gpointer user_data) {

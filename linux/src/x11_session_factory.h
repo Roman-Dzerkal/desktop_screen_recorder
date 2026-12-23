@@ -6,13 +6,14 @@
 #include "capture_source.h"
 #include "monitor_provider.h"
 #include "recording_session_interface.h"
+#include "session_builder.h"
 
 namespace desktop_screen_recorder {
 
 // Creates sessions that record an X11 monitor, window or region into an H.264/MP4 file.
 class X11SessionFactory {
  public:
-  explicit X11SessionFactory(std::shared_ptr<const IMonitorProvider> monitors);
+  X11SessionFactory(std::shared_ptr<const IMonitorProvider> monitors, AudioSourceFactory audio);
 
   // Throws RecorderErrorException, e.g. kMonitorNotFound, kWindowNotFound or
   // kInvalidRegion.
@@ -29,6 +30,7 @@ class X11SessionFactory {
                                                 const SystemPickerTarget& target) const;
 
   std::shared_ptr<const IMonitorProvider> monitors_;
+  AudioSourceFactory audio_;
 };
 
 }  // namespace desktop_screen_recorder
