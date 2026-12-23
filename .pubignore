@@ -50,5 +50,6 @@ CLAUDE.md
 /macos/
 /example/macos/
 
-# Experiments behind the Linux design; not needed to build or test
+# Experiments behind the Linux and macOS designs; not needed to build or test
 /linux/test/spikes/
+/macos/test/spikes/
