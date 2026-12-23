@@ -4,8 +4,10 @@
 #import <CoreVideo/CoreVideo.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
+#include "audio_sink.h"
 #include "encoder_info.h"
 #include "geometry.h"
 
@@ -18,6 +20,7 @@ struct VideoEncoderConfig {
   uint32_t bitrate;  // Target bits per second; must be positive.
   // Prefer the hardware encoder; the software one if there is none.
   bool hardware = false;
+  std::optional<AudioStreamConfig> audio = std::nullopt;  // An AAC track if set.
 };
 
 // Encodes NV12 frames (BT.709 studio range, see CapturedFrame) into an MP4

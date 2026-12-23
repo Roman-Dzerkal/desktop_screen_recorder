@@ -6,11 +6,13 @@
 
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 
+#include "audio_track_input.h"
+#include "media_encoder.h"
 #include "recorder_error.h"
-#include "video_encoder.h"
 
 namespace desktop_screen_recorder {
 
@@ -19,8 +21,9 @@ namespace desktop_screen_recorder {
 // (com.apple.videotoolbox.videoencoder.h264); with |hardware| VideoToolbox
 // picks the hardware encoder and falls back to software where there is
 // none. High profile, an average bitrate, a key frame
-// every 2 s, no B-frames, BT.709 color tags.
-class VtVideoEncoder final : public IVideoEncoder {
+// every 2 s, no B-frames, BT.709 color tags. With VideoEncoderConfig::audio
+// also an AAC track (AudioTrackInput).
+class VtVideoEncoder final : public IMediaEncoder {
  public:
   VtVideoEncoder() = default;
   // Discards an unfinished file.
@@ -33,17 +36,20 @@ class VtVideoEncoder final : public IVideoEncoder {
   void WriteFrame(CVPixelBufferRef frame, int64_t timestamp_hns, int64_t duration_hns) override;
   void Finalize() override;
   EncoderInfo info() const override { return info_; }
+  // From any thread. Throws RecorderErrorException.
+  void WriteAudio(const float* samples, uint32_t frames, int64_t timestamp_hns) override;
 
  private:
   static void OnEncoded(void* encoder, void* frame, OSStatus status, VTEncodeInfoFlags flags,
                         CMSampleBufferRef sample);
   void Append(OSStatus status, CMSampleBufferRef sample);
-  // Adds the input and starts writing, at the first encoded sample.
+  // Adds the inputs and starts writing, at the first encoded sample.
   void StartWriter(CMSampleBufferRef first);
   void FailLocked(RecorderError error);
   void Release();
 
   VTCompressionSessionRef session_ = nullptr;
+  std::unique_ptr<AudioTrackInput> audio_;  // Set in Open(); has its own lock.
   EncoderInfo info_;
   bool finalized_ = false;
 

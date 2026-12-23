@@ -79,6 +79,7 @@ void VtVideoEncoder::Open(const VideoEncoderConfig& config) {
     std::lock_guard lock(mutex_);
     writer_ = writer;
   }
+  if (config.audio) audio_ = std::make_unique<AudioTrackInput>(*config.audio, AudioTrackFormat::kAac);
 
   NSDictionary* specification =
       config.hardware
@@ -198,6 +199,13 @@ void VtVideoEncoder::StartWriter(CMSampleBufferRef first) {
                        std::nullopt});
   }
   [writer_ addInput:input_];
+  if (audio_) {
+    if (![writer_ canAddInput:audio_->input()]) {
+      return FailLocked({ErrorCode::kRecordingFailed, "Failed to add the audio to the MP4 file.",
+                         std::nullopt});
+    }
+    [writer_ addInput:audio_->input()];
+  }
   if (![writer_ startWriting]) {
     NSError* error = writer_.error;
     return FailLocked({ErrorCode::kFileAccessDenied,
@@ -205,6 +213,15 @@ void VtVideoEncoder::StartWriter(CMSampleBufferRef first) {
                        static_cast<PlatformErrorCode>(error.code)});
   }
   [writer_ startSessionAtSourceTime:kCMTimeZero];
+  if (audio_) audio_->WriterStarted();  // Audio that came before the first video sample.
+}
+
+void VtVideoEncoder::WriteAudio(const float* samples, uint32_t frames, int64_t timestamp_hns) {
+  if (!audio_) {
+    throw RecorderErrorException(ErrorCode::kRecordingFailed,
+                                 "The MP4 file was opened without an audio track.");
+  }
+  audio_->WriteAudio(samples, frames, timestamp_hns);
 }
 
 void VtVideoEncoder::FailLocked(RecorderError error) {
@@ -227,6 +244,14 @@ void VtVideoEncoder::Finalize() {
         error_ ? error_->hresult : std::nullopt);
   }
   [input_ markAsFinished];
+  std::optional<RecorderError> audio_error;
+  if (audio_) {
+    try {
+      audio_->Finish();
+    } catch (const RecorderErrorException& e) {
+      audio_error = e.error();
+    }
+  }
   dispatch_semaphore_t finished = dispatch_semaphore_create(0);
   [writer_ finishWritingWithCompletionHandler:^{
     dispatch_semaphore_signal(finished);
@@ -240,6 +265,7 @@ void VtVideoEncoder::Finalize() {
   }
   // The file is complete, but a frame after the last WriteFrame() failed.
   if (error_) throw RecorderErrorException(*error_);
+  if (audio_error) throw RecorderErrorException(*audio_error);
 }
 
 }  // namespace desktop_screen_recorder
