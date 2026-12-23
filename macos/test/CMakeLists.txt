@@ -76,6 +76,7 @@ add_executable(dsr_macos_acceptance ${DSR_CORE_SOURCES}
   acceptance_test.mm
   audio_acceptance_test.mm
   options_acceptance_test.mm
+  screenshot_acceptance_test.mm
   source_acceptance_test.mm)
 target_compile_features(dsr_macos_acceptance PRIVATE cxx_std_20)
 target_compile_options(dsr_macos_acceptance PRIVATE -Wall -Werror
