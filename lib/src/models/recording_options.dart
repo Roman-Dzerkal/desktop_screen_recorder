@@ -58,7 +58,8 @@ class RecordingOptions {
     required this.outputPath,
     this.fps = 30,
     CaptureSource? source,
-    @Deprecated('Use source: MonitorSource(monitorId: ...) instead.') String? monitorId,
+    @Deprecated('Use source: MonitorSource(monitorId: ...) instead. Will be removed in 2.0.0.')
+    String? monitorId,
     this.showCursor = true,
     this.showBorder = true,
     this.quality = VideoQuality.medium,
@@ -71,7 +72,7 @@ class RecordingOptions {
 
   /// `Monitor.id` of the recorded display, or `null` for the primary monitor
   /// or a source that is not a monitor.
-  @Deprecated('Use source instead.')
+  @Deprecated('Use source instead. Will be removed in 2.0.0.')
   String? get monitorId => switch (source) {
         MonitorSource(:final monitorId) => monitorId,
         _ => null,
