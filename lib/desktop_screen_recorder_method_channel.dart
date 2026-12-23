@@ -40,6 +40,25 @@ class MethodChannelDesktopScreenRecorder extends DesktopScreenRecorderPlatform {
   }
 
   @override
+  Future<bool> hasScreenRecordingPermission() => _permission('hasScreenRecordingPermission');
+
+  @override
+  Future<bool> requestScreenRecordingPermission() =>
+      _permission('requestScreenRecordingPermission');
+
+  /// Only macOS implements the permission methods: elsewhere the system has
+  /// no such permission, so the answer is `true`.
+  Future<bool> _permission(String method) {
+    return _guard(() async {
+      try {
+        return await methodChannel.invokeMethod<bool>(method) ?? false;
+      } on MissingPluginException {
+        return true;
+      }
+    });
+  }
+
+  @override
   Future<List<Monitor>> getMonitors() {
     return _guard(() async {
       final list = await methodChannel.invokeListMethod<Object?>('getMonitors');

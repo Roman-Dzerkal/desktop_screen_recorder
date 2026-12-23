@@ -239,6 +239,35 @@ void main() {
     );
   });
 
+  for (final method in ['hasScreenRecordingPermission', 'requestScreenRecordingPermission']) {
+    Future<bool> invoke() => method == 'hasScreenRecordingPermission'
+        ? platform.hasScreenRecordingPermission()
+        : platform.requestScreenRecordingPermission();
+
+    test('$method returns the native answer', () async {
+      mockHandler((_) async => false);
+      expect(await invoke(), isFalse);
+      mockHandler((_) async => true);
+      expect(await invoke(), isTrue);
+      expect(calls.map((call) => call.method), [method, method]);
+      expect(calls.first.arguments, isNull);
+    });
+
+    test('$method is true where the plugin does not implement it', () async {
+      // No handler registered -> MissingPluginException, as on Windows and Linux.
+      expect(await invoke(), isTrue);
+    });
+
+    test('$method converts native errors', () async {
+      mockHandler((_) async => throw PlatformException(code: 'captureUnavailable'));
+      await expectLater(
+        invoke(),
+        throwsA(isA<RecorderException>()
+            .having((e) => e.code, 'code', RecorderErrorCode.captureUnavailable)),
+      );
+    });
+  }
+
   test('getState parses the state name', () async {
     mockHandler((_) async => 'recording');
     expect(await platform.getState(), RecordingState.recording);

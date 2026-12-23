@@ -70,6 +70,12 @@ class FakeRecorderPlatform
   Future<RecorderCapabilities> getCapabilities() async => capabilities;
 
   @override
+  Future<bool> hasScreenRecordingPermission() async => true;
+
+  @override
+  Future<bool> requestScreenRecordingPermission() async => true;
+
+  @override
   Future<List<Monitor>> getMonitors() async => const [
         Monitor(
             id: r'\\.\DISPLAY1',

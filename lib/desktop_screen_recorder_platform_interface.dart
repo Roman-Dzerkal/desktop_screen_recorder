@@ -37,6 +37,17 @@ abstract class DesktopScreenRecorderPlatform extends PlatformInterface {
     throw UnimplementedError('getCapabilities() has not been implemented.');
   }
 
+  /// Whether the app may record the screen. Asks nothing of the user.
+  Future<bool> hasScreenRecordingPermission() {
+    throw UnimplementedError('hasScreenRecordingPermission() has not been implemented.');
+  }
+
+  /// Like [hasScreenRecordingPermission], but asks the user for the permission
+  /// first if the app has never asked.
+  Future<bool> requestScreenRecordingPermission() {
+    throw UnimplementedError('requestScreenRecordingPermission() has not been implemented.');
+  }
+
   /// Returns the monitors that can be recorded.
   Future<List<Monitor>> getMonitors() {
     throw UnimplementedError('getMonitors() has not been implemented.');
