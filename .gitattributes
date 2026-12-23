@@ -1,0 +1,4 @@
+# Xcode, CocoaPods and Flutter's macOS tooling write LF and rewrite files that
+# have CRLF, so the macOS files are kept with LF.
+/macos/** text=auto eol=lf
+/example/macos/** text=auto eol=lf
