@@ -1,6 +1,9 @@
 #ifndef DESKTOP_SCREEN_RECORDER_X11_CURSOR_H_
 #define DESKTOP_SCREEN_RECORDER_X11_CURSOR_H_
 
+#include <gst/gst.h>
+
+#include <cstdint>
 #include <memory>
 #include <optional>
 
@@ -16,6 +19,10 @@ class X11Cursor {
 
   // The cursor in screen coordinates; empty if the server cannot tell.
   std::optional<CursorImage> Get();
+
+  // Draws the cursor over a BGRx picture of |size| that shows the screen from
+  // |x|, |y| on.
+  void DrawOn(GstBuffer* picture, int32_t x, int32_t y, VideoSize size);
 
  private:
   struct Connection;

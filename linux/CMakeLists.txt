@@ -54,6 +54,8 @@ list(APPEND PLUGIN_SOURCES
   "src/output_file.cc"
   "src/output_file.h"
   "src/platform_types.h"
+  "src/polled_capture.cc"
+  "src/polled_capture.h"
   "src/randr_monitor_provider.cc"
   "src/randr_monitor_provider.h"
   "src/region_capture.cc"
@@ -74,14 +76,24 @@ list(APPEND PLUGIN_SOURCES
   "src/wayland_session_factory.cc"
   "src/wayland_session_factory.h"
   "src/window_provider.h"
+  "src/x11_composite.cc"
+  "src/x11_composite.h"
   "src/x11_cursor.cc"
   "src/x11_cursor.h"
-  "src/x11_monitor_capture.cc"
-  "src/x11_monitor_capture.h"
-  "src/x11_screen_grabber.cc"
-  "src/x11_screen_grabber.h"
+  "src/x11_grabber.cc"
+  "src/x11_grabber.h"
+  "src/x11_monitor_source.cc"
+  "src/x11_monitor_source.h"
   "src/x11_session_factory.cc"
   "src/x11_session_factory.h"
+  "src/x11_window_provider.cc"
+  "src/x11_window_provider.h"
+  "src/x11_window_query.cc"
+  "src/x11_window_query.h"
+  "src/x11_window_source.cc"
+  "src/x11_window_source.h"
+  "src/xcb_display.cc"
+  "src/xcb_display.h"
 )
 
 find_package(Threads REQUIRED)
@@ -183,6 +195,7 @@ add_executable(${TEST_RUNNER}
   ${DSR_COMMON_TEST_SOURCES}
   test/acceptance_test.cc
   test/acceptance_utils.h
+  test/capture_probe.h
   test/channel_handler_test.cc
   test/cursor_overlay_test.cc
   test/display_server_test.cc
@@ -209,6 +222,8 @@ add_executable(${TEST_RUNNER}
   test/wayland_session_factory_test.cc
   test/x11_capture_test.cc
   test/x11_test_screen.h
+  test/x11_test_window.h
+  test/x11_window_test.cc
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})

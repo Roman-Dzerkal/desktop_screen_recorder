@@ -3,17 +3,23 @@
 #include <utility>
 #include <variant>
 
+#include "polled_capture.h"
 #include "randr_monitor_provider.h"
+#include "region_capture.h"
 #include "session_builder.h"
-#include "x11_monitor_capture.h"
+#include "x11_monitor_source.h"
+#include "x11_window_source.h"
 
 namespace desktop_screen_recorder {
 
 namespace {
 
-[[noreturn]] void ThrowNotImplemented(const char* what) {
-  throw RecorderErrorException(ErrorCode::kUnsupportedPlatform,
-                               std::string(what) + " is not implemented on Linux yet.");
+std::unique_ptr<ICaptureSource> CaptureMonitor(const RecordingOptions& options,
+                                               const MonitorInfo& monitor) {
+  return std::make_unique<PolledCapture>(
+      std::make_unique<X11MonitorSource>(
+          monitor, [id = monitor.id] { return FindRandrMonitor(id); }, options.show_cursor),
+      options.fps);
 }
 
 }  // namespace
@@ -32,20 +38,19 @@ std::unique_ptr<IRecordingSession> X11SessionFactory::Create(
 
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(
     const RecordingOptions& options, const MonitorTarget& target) const {
-  const MonitorInfo monitor = ResolveMonitor(*monitors_, target.monitor_id);
-  return std::make_unique<X11MonitorCapture>(
-      monitor, [id = monitor.id] { return FindRandrMonitor(id); }, options.fps,
-      options.show_cursor);
+  return CaptureMonitor(options, ResolveMonitor(*monitors_, target.monitor_id));
 }
 
-std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,
-                                                                 const WindowTarget&) const {
-  ThrowNotImplemented("Recording a window");
+std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(
+    const RecordingOptions& options, const WindowTarget& target) const {
+  return std::make_unique<PolledCapture>(
+      std::make_unique<X11WindowSource>(target.window, options.show_cursor), options.fps);
 }
 
-std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,
-                                                                 const RegionTarget&) const {
-  ThrowNotImplemented("Recording a region");
+std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(
+    const RecordingOptions& options, const RegionTarget& target) const {
+  return std::make_unique<RegionCapture>(
+      CaptureMonitor(options, ResolveMonitor(*monitors_, target.monitor_id)), target.rect);
 }
 
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,
