@@ -9,6 +9,7 @@
 
 #include "monitor_provider.h"
 #include "recording_session_interface.h"
+#include "sck_content_planner.h"
 #include "system_picker.h"
 
 namespace desktop_screen_recorder {
@@ -31,8 +32,7 @@ class SckSessionFactory {
   std::unique_ptr<IRecordingSession> Create(const RecordingOptions& options) const;
 
  private:
-  std::shared_ptr<const IMonitorProvider> monitors_;
-  std::shared_ptr<RememberingPicker> picker_;
+  SckContentPlanner planner_;
   AudioSourceFactory audio_;
 };
 
