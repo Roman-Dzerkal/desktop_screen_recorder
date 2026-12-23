@@ -3,9 +3,10 @@
 #include <utility>
 #include <variant>
 
+#include "polled_capture.h"
 #include "randr_monitor_provider.h"
 #include "session_builder.h"
-#include "x11_monitor_capture.h"
+#include "x11_monitor_source.h"
 
 namespace desktop_screen_recorder {
 
@@ -33,9 +34,10 @@ std::unique_ptr<IRecordingSession> X11SessionFactory::Create(
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(
     const RecordingOptions& options, const MonitorTarget& target) const {
   const MonitorInfo monitor = ResolveMonitor(*monitors_, target.monitor_id);
-  return std::make_unique<X11MonitorCapture>(
-      monitor, [id = monitor.id] { return FindRandrMonitor(id); }, options.fps,
-      options.show_cursor);
+  return std::make_unique<PolledCapture>(
+      std::make_unique<X11MonitorSource>(
+          monitor, [id = monitor.id] { return FindRandrMonitor(id); }, options.show_cursor),
+      options.fps);
 }
 
 std::unique_ptr<ICaptureSource> X11SessionFactory::CreateCapture(const RecordingOptions&,

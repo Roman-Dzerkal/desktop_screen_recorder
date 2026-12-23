@@ -54,6 +54,8 @@ list(APPEND PLUGIN_SOURCES
   "src/output_file.cc"
   "src/output_file.h"
   "src/platform_types.h"
+  "src/polled_capture.cc"
+  "src/polled_capture.h"
   "src/randr_monitor_provider.cc"
   "src/randr_monitor_provider.h"
   "src/region_capture.cc"
@@ -76,12 +78,14 @@ list(APPEND PLUGIN_SOURCES
   "src/window_provider.h"
   "src/x11_cursor.cc"
   "src/x11_cursor.h"
-  "src/x11_monitor_capture.cc"
-  "src/x11_monitor_capture.h"
-  "src/x11_screen_grabber.cc"
-  "src/x11_screen_grabber.h"
+  "src/x11_grabber.cc"
+  "src/x11_grabber.h"
+  "src/x11_monitor_source.cc"
+  "src/x11_monitor_source.h"
   "src/x11_session_factory.cc"
   "src/x11_session_factory.h"
+  "src/xcb_display.cc"
+  "src/xcb_display.h"
 )
 
 find_package(Threads REQUIRED)
@@ -183,6 +187,7 @@ add_executable(${TEST_RUNNER}
   ${DSR_COMMON_TEST_SOURCES}
   test/acceptance_test.cc
   test/acceptance_utils.h
+  test/capture_probe.h
   test/channel_handler_test.cc
   test/cursor_overlay_test.cc
   test/display_server_test.cc

@@ -2,14 +2,14 @@
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
-#include <mutex>
 #include <thread>
 
+#include "src/polled_capture.h"
 #include "src/randr_monitor_provider.h"
-#include "src/x11_monitor_capture.h"
-#include "src/x11_screen_grabber.h"
+#include "src/x11_grabber.h"
+#include "src/x11_monitor_source.h"
 #include "src/x11_session_factory.h"
+#include "test/capture_probe.h"
 #include "test/temp_dir.h"
 #include "test/x11_test_screen.h"
 
@@ -25,54 +25,6 @@ constexpr Rgb kGreen{10, 200, 60};
 constexpr Rgb kBlue{20, 40, 210};
 constexpr FrameRect kSecond{960, 0, 960, 1080};
 
-Rgb PixelAt(GstBuffer* buffer, uint32_t width, uint32_t x, uint32_t y) {
-  GstMapInfo map;
-  gst_buffer_map(buffer, &map, GST_MAP_READ);
-  const uint8_t* pixel = map.data + (size_t{y} * width + x) * 4;
-  const Rgb color{pixel[2], pixel[1], pixel[0]};
-  gst_buffer_unmap(buffer, &map);
-  return color;
-}
-
-// Collects what a capture reports.
-class CaptureProbe {
- public:
-  explicit CaptureProbe(ICaptureSource& capture) {
-    capture.Start(
-        [this](const CapturedFrame& frame) {
-          std::lock_guard lock(mutex_);
-          ++frames_;
-          size_ = {frame.content.width, frame.content.height};
-          center_ = PixelAt(frame.buffer, size_.width, size_.width / 2, size_.height / 2);
-          changed_.notify_all();
-        },
-        [this](const RecorderError& error) {
-          std::lock_guard lock(mutex_);
-          error_ = error;
-          changed_.notify_all();
-        },
-        [this] {
-          std::lock_guard lock(mutex_);
-          closed_ = true;
-          changed_.notify_all();
-        });
-  }
-
-  template <typename Condition>
-  bool WaitUntil(Condition condition) {
-    std::unique_lock lock(mutex_);
-    return changed_.wait_for(lock, 5s, [&] { return condition(*this); });
-  }
-
-  std::mutex mutex_;
-  std::condition_variable changed_;
-  int frames_ = 0;
-  VideoSize size_{};
-  Rgb center_{};
-  bool closed_ = false;
-  std::optional<RecorderError> error_;
-};
-
 class X11CaptureTest : public X11Test {
  protected:
   void TearDown() override {
@@ -83,9 +35,11 @@ class X11CaptureTest : public X11Test {
     return ResolveMonitor(RandrMonitorProvider(), id);
   }
 
-  static X11MonitorCapture Capture(const std::string& id, uint32_t fps = 60,
-                                   bool show_cursor = false) {
-    return X11MonitorCapture(Find(id), [id] { return FindRandrMonitor(id); }, fps, show_cursor);
+  static PolledCapture Capture(const std::string& id, uint32_t fps = 60,
+                               bool show_cursor = false) {
+    return PolledCapture(std::make_unique<X11MonitorSource>(
+                             Find(id), [id] { return FindRandrMonitor(id); }, show_cursor),
+                         fps);
   }
 };
 
@@ -119,8 +73,8 @@ TEST_F(X11CaptureTest, ListsMonitors) {
 TEST_F(X11CaptureTest, GrabsAPartOfTheScreen) {
   screen_->Fill(kRed);
   screen_->Fill({100, 50, 10, 10}, kGreen);
-  X11ScreenGrabber grabber;
-  const GstBufferPtr frame = grabber.Grab(90, 50, {40, 20});
+  X11Grabber grabber;
+  const GstBufferPtr frame = grabber.Grab(grabber.display().root(), 90, 50, {40, 20});
   ASSERT_TRUE(frame);
   EXPECT_TRUE(Near(PixelAt(frame.get(), 40, 9, 0), kRed, 0));
   EXPECT_TRUE(Near(PixelAt(frame.get(), 40, 10, 0), kGreen, 0));
@@ -131,11 +85,11 @@ TEST_F(X11CaptureTest, GrabsAPartOfTheScreen) {
 TEST_F(X11CaptureTest, GrabbedFramesDoNotChangeAndOutliveTheGrabber) {
   GstBufferPtr first;
   {
-    X11ScreenGrabber grabber;
+    X11Grabber grabber;
     screen_->Fill(kRed);
-    first = grabber.Grab(0, 0, {64, 64});
+    first = grabber.Grab(grabber.display().root(), 0, 0, {64, 64});
     screen_->Fill(kBlue);
-    const GstBufferPtr second = grabber.Grab(0, 0, {64, 64});
+    const GstBufferPtr second = grabber.Grab(grabber.display().root(), 0, 0, {64, 64});
     EXPECT_TRUE(Near(PixelAt(second.get(), 64, 5, 5), kBlue, 0));
   }
   EXPECT_TRUE(Near(PixelAt(first.get(), 64, 5, 5), kRed, 0));
@@ -143,19 +97,20 @@ TEST_F(X11CaptureTest, GrabbedFramesDoNotChangeAndOutliveTheGrabber) {
 
 // ximagesrc and plain Xlib end the whole process here.
 TEST_F(X11CaptureTest, GrabbingOutsideTheScreenIsNotFatal) {
-  X11ScreenGrabber grabber;
-  EXPECT_FALSE(grabber.Grab(static_cast<int32_t>(screen_->width()) - 10, 0, {20, 20}));
-  EXPECT_FALSE(grabber.Grab(-5, 0, {20, 20}));
-  EXPECT_FALSE(grabber.Grab(100'000, 0, {20, 20}));
-  EXPECT_FALSE(grabber.Grab(0, 0, {0, 20}));
-  EXPECT_TRUE(grabber.Grab(0, 0, {20, 20}));
+  X11Grabber grabber;
+  const xcb_window_t root = grabber.display().root();
+  EXPECT_FALSE(grabber.Grab(root, static_cast<int32_t>(screen_->width()) - 10, 0, {20, 20}));
+  EXPECT_FALSE(grabber.Grab(root, -5, 0, {20, 20}));
+  EXPECT_FALSE(grabber.Grab(root, 100'000, 0, {20, 20}));
+  EXPECT_FALSE(grabber.Grab(root, 0, 0, {0, 20}));
+  EXPECT_TRUE(grabber.Grab(root, 0, 0, {20, 20}));
 }
 
 TEST_F(X11CaptureTest, CapturesOneMonitorAtTheFrameRate) {
   screen_->SetMonitor("SECOND", kSecond);
   screen_->Fill(kRed);
   screen_->Fill(kSecond, kBlue);
-  X11MonitorCapture capture = Capture("SECOND", 30);
+  PolledCapture capture = Capture("SECOND", 30);
   EXPECT_EQ(capture.size().width, 960u);
   CaptureProbe probe(capture);
   std::this_thread::sleep_for(1s);
@@ -176,7 +131,7 @@ TEST_F(X11CaptureTest, ShowsTheCursorOnlyIfAsked) {
   for (const bool show : {true, false}) {
     std::atomic<int> different = 0;
     std::atomic<bool> done = false;
-    X11MonitorCapture capture = Capture("", 30, show);
+    PolledCapture capture = Capture("", 30, show);
     capture.Start(
         [&](const CapturedFrame& frame) {
           int count = 0;
@@ -203,7 +158,7 @@ TEST_F(X11CaptureTest, FollowsAMonitorThatChanges) {
   screen_->SetMonitor("SECOND", kSecond);
   screen_->Fill(kBlue);
   screen_->Fill({0, 0, 640, 480}, kRed);
-  X11MonitorCapture capture = Capture("SECOND");
+  PolledCapture capture = Capture("SECOND");
   CaptureProbe probe(capture);
   EXPECT_TRUE(probe.WaitUntil([](auto& p) { return p.frames_ > 3; }));
   screen_->SetMonitor("SECOND", {0, 0, 640, 480});
@@ -215,7 +170,7 @@ TEST_F(X11CaptureTest, FollowsAMonitorThatChanges) {
 
 TEST_F(X11CaptureTest, ReportsAnUnpluggedMonitorAsClosed) {
   screen_->SetMonitor("SECOND", kSecond);
-  X11MonitorCapture capture = Capture("SECOND");
+  PolledCapture capture = Capture("SECOND");
   CaptureProbe probe(capture);
   EXPECT_TRUE(probe.WaitUntil([](auto& p) { return p.frames_ > 3; }));
   screen_->RemoveMonitor("SECOND");
@@ -227,8 +182,10 @@ TEST_F(X11CaptureTest, ReportsAnUnpluggedMonitorAsClosed) {
 TEST_F(X11CaptureTest, AMonitorThatIsGoneForAMomentIsNotClosed) {
   const MonitorInfo monitor = Find("");
   std::atomic<int> calls = 0;
-  X11MonitorCapture capture(
-      monitor, [&] { return ++calls == 1 ? std::nullopt : std::optional(monitor); }, 30, false);
+  PolledCapture capture(
+      std::make_unique<X11MonitorSource>(
+          monitor, [&] { return ++calls == 1 ? std::nullopt : std::optional(monitor); }, false),
+      30);
   CaptureProbe probe(capture);
   EXPECT_TRUE(probe.WaitUntil([&](auto& p) { return calls >= 3 || p.closed_; }));
   EXPECT_FALSE(probe.closed_);

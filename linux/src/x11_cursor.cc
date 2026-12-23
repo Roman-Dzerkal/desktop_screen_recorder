@@ -33,4 +33,15 @@ std::optional<CursorImage> X11Cursor::Get() {
                                            image->pixels + size_t{image->width} * image->height)};
 }
 
+void X11Cursor::DrawOn(GstBuffer* picture, int32_t x, int32_t y, VideoSize size) {
+  std::optional<CursorImage> image = Get();
+  if (!image) return;
+  image->x -= x;
+  image->y -= y;
+  GstMapInfo map;
+  if (!gst_buffer_map(picture, &map, GST_MAP_READWRITE)) return;
+  DrawCursor(*image, map.data, size.width * 4, size);
+  gst_buffer_unmap(picture, &map);
+}
+
 }  // namespace desktop_screen_recorder
