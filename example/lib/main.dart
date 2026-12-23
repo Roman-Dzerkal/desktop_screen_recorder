@@ -179,7 +179,9 @@ class _RecorderPageState extends State<RecorderPage> {
 
   static Future<void> _showInFolder(String path) => Platform.isWindows
       ? Process.run('explorer', ['/select,', path])
-      : Process.run('xdg-open', [File(path).parent.path]);
+      : Platform.isMacOS
+          ? Process.run('open', ['-R', path])
+          : Process.run('xdg-open', [File(path).parent.path]);
 
   static String _resolutionLabel(VideoResolution resolution) => switch (resolution) {
         VideoResolution.original => 'Original',
