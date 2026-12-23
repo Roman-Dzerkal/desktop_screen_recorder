@@ -38,8 +38,10 @@ file(GLOB_RECURSE DSR_CORE_SOURCES CONFIGURE_DEPENDS
 add_executable(dsr_macos_test
   ${DSR_CORE_SOURCES}
   ${DSR_COMMON_TEST_SOURCES}
+  audio_file_test.mm
   channel_handler_test.mm
   dsr_channel_test.mm
+  mac_audio_sources_test.mm
   mac_recording_session_test.mm
   main_queue_dispatcher_test.mm
   monitor_test.mm
@@ -71,6 +73,7 @@ target_link_libraries(dsr_macos_test PRIVATE dsr_macos_webp gtest_main gmock
 add_executable(dsr_macos_acceptance ${DSR_CORE_SOURCES}
   acceptance_main.mm
   acceptance_test.mm
+  audio_acceptance_test.mm
   options_acceptance_test.mm
   source_acceptance_test.mm)
 target_compile_features(dsr_macos_acceptance PRIVATE cxx_std_20)

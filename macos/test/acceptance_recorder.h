@@ -16,8 +16,10 @@
 #include <variant>
 #include <vector>
 
+#include "av_audio_device_provider.h"
 #include "cg_monitor_provider.h"
 #include "fake_system_picker.h"
+#include "mac_audio_sources.h"
 #include "recorder_controller.h"
 #include "sck_session_factory.h"
 #include "sck_system_picker.h"
@@ -34,7 +36,11 @@ class Recorder {
             [factory = SckSessionFactory(
                  std::make_shared<CgMonitorProvider>(),
                  std::make_shared<RememberingPicker>(std::make_unique<FakeSystemPicker>(picker),
-                                                     IsFilterCapturable))](
+                                                     IsFilterCapturable),
+                 [](const AudioCaptureOptions& audio) {
+                   return CreateMacAudioSources(audio, AvAudioDeviceProvider(),
+                                                MacAudioSourceMakers());
+                 })](
                 const RecordingOptions& options) { return factory.Create(options); },
             [](RecordingState, const RecorderError* error) {
               if (error) ADD_FAILURE() << "async error: " << error->message;

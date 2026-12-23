@@ -23,13 +23,31 @@ std::chrono::steady_clock::time_point ToTimePoint(int64_t hns) {
 }  // namespace
 
 MacRecordingSession::MacRecordingSession(std::unique_ptr<ICaptureSource> capture,
-                                         std::unique_ptr<IVideoEncoder> encoder, VideoSize size)
-    : encoder_(std::move(encoder)), capture_(std::move(capture)), size_(size) {}
+                                         std::unique_ptr<IMediaEncoder> encoder, VideoSize size,
+                                         SessionAudio audio)
+    : encoder_(std::move(encoder)),
+      audio_file_(std::move(audio.file)),
+      audio_(std::move(audio.recorder)),
+      capture_(std::move(capture)),
+      size_(size) {}
 
 MacRecordingSession::~MacRecordingSession() {
+  // The controller destroys a session on its thread outside any pool: the
+  // members go here, inside one.
   @autoreleasepool {
     Halt();
+    audio_.reset();
+    audio_sink_.reset();
+    audio_file_.reset();
+    encoder_.reset();
+    capture_.reset();
   }
+}
+
+std::optional<AudioStreamConfig> MacRecordingSession::AudioConfig(VideoQuality quality) const {
+  if (!audio_) return std::nullopt;
+  const AudioFormat format = audio_->format();
+  return AudioStreamConfig{format.sample_rate, format.channels, AudioBitrateFor(quality)};
 }
 
 void MacRecordingSession::Start(const RecordingOptions& options, ErrorHandler on_error,
@@ -38,9 +56,18 @@ void MacRecordingSession::Start(const RecordingOptions& options, ErrorHandler on
     fps_ = options.fps;
     on_error_ = std::move(on_error);
     on_source_closed_ = std::move(on_source_closed);
+    const std::optional<AudioStreamConfig> audio = AudioConfig(options.quality);
     encoder_->Open({options.output_path, size_, fps_,
                     BitrateFor(options.quality, size_.width, size_.height, fps_),
-                    options.hardware_encoder});
+                    options.hardware_encoder, audio});
+    if (audio) {
+      std::vector<IAudioSink*> sinks{encoder_.get()};
+      if (audio_file_) {
+        audio_file_->Open(*audio);
+        sinks.push_back(audio_file_.get());
+      }
+      audio_sink_.emplace(std::move(sinks));
+    }
 
     capture_->Start([this](const CapturedFrame& frame) { slot_.Put(frame); },
                     [this](const RecorderError& error) { Fail(error); },
@@ -52,11 +79,21 @@ void MacRecordingSession::Start(const RecordingOptions& options, ErrorHandler on
           ErrorCode::kCaptureUnavailable, "No frames were captured from the screen.",
           std::nullopt}));
     }
+    // Video frame 0 and audio position 0 are both at this moment.
+    const int64_t start_hns = MonotonicNowHns();
     {
       std::lock_guard lock(mutex_);
-      start_hns_ = MonotonicNowHns();  // Video frame 0 is at this moment.
+      start_hns_ = start_hns;
     }
     worker_ = std::thread(&MacRecordingSession::Run, this);
+    if (!audio_) return;
+    // Opening the devices takes a while: the video does not wait for it.
+    try {
+      audio_->Start(&*audio_sink_, start_hns, [this](const RecorderError& error) { Fail(error); });
+    } catch (...) {
+      Halt();
+      throw;
+    }
   }
 }
 
@@ -70,8 +107,20 @@ RecordingSummary MacRecordingSession::Stop() {
       error = error_;
       frames = frames_in_timeline_;
     }
+    if (!error) {
+      try {
+        FinishAudio(TimestampHns(frames));
+      } catch (const RecorderErrorException& e) {
+        error = e.error();
+      }
+    }
+    audio_.reset();  // Nothing writes to the encoder or the audio file any more.
     if (error) {
       // Best effort: keep what was recorded.
+      try {
+        if (audio_file_) audio_file_->Finalize();
+      } catch (const RecorderErrorException&) {
+      }
       try {
         encoder_->Finalize();
       } catch (const RecorderErrorException&) {
@@ -83,6 +132,13 @@ RecordingSummary MacRecordingSession::Stop() {
   }
 }
 
+void MacRecordingSession::FinishAudio(int64_t duration_hns) {
+  if (!audio_) return;
+  audio_->Finish(duration_hns);
+  // Not a second time, should it fail.
+  if (const auto file = std::move(audio_file_)) file->Finalize();
+}
+
 void MacRecordingSession::Pause() {
   const int64_t now = MonotonicNowHns();
   {
@@ -91,6 +147,7 @@ void MacRecordingSession::Pause() {
     paused_ = true;
     paused_at_hns_ = now;
   }
+  if (audio_) audio_->Pause(now);
   wake_.notify_all();
 }
 
@@ -103,6 +160,7 @@ void MacRecordingSession::Resume() {
     // The video continues from where it was paused.
     start_hns_ += now - paused_at_hns_;
   }
+  if (audio_) audio_->Resume(now);
   wake_.notify_all();
 }
 

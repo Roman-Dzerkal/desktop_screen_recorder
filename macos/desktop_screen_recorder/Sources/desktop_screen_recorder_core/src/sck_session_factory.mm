@@ -6,6 +6,7 @@
 #include <utility>
 #include <variant>
 
+#include "av_audio_file_writer.h"
 #include "cg_monitor_provider.h"
 #include "mac_recording_session.h"
 #include "presence_watched_capture.h"
@@ -134,18 +135,34 @@ class Planner {
   const RecordingOptions& options_;
 };
 
+
+SessionAudio BuildAudio(const RecordingOptions& options,
+                        const SckSessionFactory::AudioSourceFactory& sources) {
+  SessionAudio audio;
+  if (!options.audio) return audio;
+  const std::string& path = options.audio->separate_audio_path;
+  if (!path.empty()) audio.file = CreateAudioFileWriter(path);
+  audio.recorder = std::make_unique<AudioRecorder>(sources(*options.audio));
+  return audio;
+}
+
 }  // namespace
 
 SckSessionFactory::SckSessionFactory(std::shared_ptr<const IMonitorProvider> monitors,
-                                     std::shared_ptr<RememberingPicker> picker)
-    : monitors_(std::move(monitors)), picker_(std::move(picker)) {}
+                                     std::shared_ptr<RememberingPicker> picker,
+                                     AudioSourceFactory audio)
+    : monitors_(std::move(monitors)), picker_(std::move(picker)), audio_(std::move(audio)) {}
 
 std::unique_ptr<IRecordingSession> SckSessionFactory::Create(
     const RecordingOptions& options) const {
   @autoreleasepool {
+    // The audio first: a missing microphone must not cost the user a choice
+    // in the system picker.
+    SessionAudio audio = BuildAudio(options, audio_);
     CapturePlan plan = std::visit(Planner(*monitors_, *picker_, options), options.source);
     return std::make_unique<MacRecordingSession>(std::move(plan.capture),
-                                                 std::make_unique<VtVideoEncoder>(), plan.size);
+                                                 std::make_unique<VtVideoEncoder>(), plan.size,
+                                                 std::move(audio));
   }
 }
 

@@ -24,8 +24,7 @@ void main() {
       [directory.path, name, if (child != null) child].join(Platform.pathSeparator);
 
   // run_tests.sh starts a virtual sound card if pulseaudio is installed.
-  final noAudio =
-      (Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE')) || Platform.isMacOS;
+  final noAudio = Platform.isLinux && !Platform.environment.containsKey('DSR_TEST_PULSE');
   // What macOS does not do yet (0.7.0 is in progress).
   final notYetOnMacOS = Platform.isMacOS;
   final exe = Platform.isWindows ? '.exe' : '';
@@ -69,7 +68,7 @@ void main() {
     expect(capabilities.systemPicker, Platform.isMacOS);
     expect(capabilities.windows, isTrue);
     expect(capabilities.regions, isTrue);
-    expect(capabilities.audio, !notYetOnMacOS);
+    expect(capabilities.audio, isTrue);
     expect(capabilities.screenshots, !notYetOnMacOS);
   });
 

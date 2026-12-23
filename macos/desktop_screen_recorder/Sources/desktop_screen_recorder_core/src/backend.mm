@@ -1,6 +1,8 @@
 #include "backend.h"
 
+#include "av_audio_device_provider.h"
 #include "cg_monitor_provider.h"
+#include "mac_audio_sources.h"
 #include "sck_screen_capture_access.h"
 #include "sck_session_factory.h"
 #include "sck_system_picker.h"
@@ -16,17 +18,22 @@ Backend CreateBackend() {
   backend.capabilities.windows = true;
   backend.capabilities.regions = true;
   backend.capabilities.system_picker = true;
+  backend.capabilities.audio = true;
   // Every Mac that runs macOS 14 has a hardware H.264 encoder; VideoToolbox
   // falls back to software where it is not available.
   backend.capabilities.hardware_encoder = true;
   auto monitors = std::make_shared<const CgMonitorProvider>();
   backend.monitors = monitors;
   backend.windows = std::make_shared<const SckWindowProvider>();
-  backend.audio_devices = std::make_shared<const UnsupportedAudioDeviceProvider>();
+  auto audio_devices = std::make_shared<const AvAudioDeviceProvider>();
+  backend.audio_devices = audio_devices;
   backend.screenshots = std::make_shared<UnsupportedScreenshotTaker>();
   auto picker = std::make_shared<RememberingPicker>(std::make_unique<SckSystemPicker>(),
                                                     IsFilterCapturable);
-  backend.session_factory = [sessions = SckSessionFactory(monitors, picker)](
+  auto audio_sources = [audio_devices](const AudioCaptureOptions& options) {
+    return CreateMacAudioSources(options, *audio_devices, MacAudioSourceMakers());
+  };
+  backend.session_factory = [sessions = SckSessionFactory(monitors, picker, audio_sources)](
                                 const RecordingOptions& options) { return sessions.Create(options); };
   backend.screen_capture_access = std::make_shared<SckScreenCaptureAccess>();
   // Closing the app while the dialog is open must not wait for the user.

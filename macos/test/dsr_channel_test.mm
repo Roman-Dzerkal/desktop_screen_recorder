@@ -46,13 +46,19 @@ TEST(DSRChannelTest, CapabilitiesTellWhatIsImplemented) {
     @"windows" : @YES,
     @"regions" : @YES,
     @"systemPicker" : @YES,
-    @"audio" : @NO,
+    @"audio" : @YES,
     @"screenshots" : @NO,
     @"hardwareEncoder" : @YES,
   };
   EXPECT_NSEQ(capabilities, expected);
 
-  EXPECT_NSEQ(ErrorCode(Call(channel, @"getAudioDevices")), @"unsupportedPlatform");
+  EXPECT_NSEQ(ErrorCode(Call(channel, @"takeScreenshot", @{
+                 @"source" : @{@"type" : @"monitor"},
+                 @"destination" : @{@"type" : @"clipboard"},
+                 @"format" : @"png",
+                 @"quality" : @90,
+               })),
+              @"unsupportedPlatform");
   NSDictionary* start = @{
     @"outputPath" : @"/tmp/a.mp4",
     @"fps" : @30,
@@ -72,6 +78,21 @@ TEST(DSRChannelTest, ListsTheMonitors) {
   EXPECT_NSEQ(primary[@"isPrimary"], @YES);
   EXPECT_GT([primary[@"width"] intValue], 0);
   EXPECT_GT([primary[@"id"] length], 0u);
+}
+
+// The default microphone first; a Mac mini without one has an empty list.
+TEST(DSRChannelTest, ListsTheMicrophones) {
+  DSRChannel* channel = [[DSRChannel alloc] init];
+  NSArray* devices = Call(channel, @"getAudioDevices");
+  ASSERT_TRUE([devices isKindOfClass:[NSArray class]]) << ErrorCode(devices).UTF8String;
+  for (NSDictionary* device in devices) {
+    EXPECT_GT([device[@"id"] length], 0u);
+    EXPECT_GT([device[@"name"] length], 0u);
+    EXPECT_NSEQ(device[@"isDefault"], device == devices.firstObject ? @YES : @NO);
+  }
+  for (NSDictionary* device in devices) {
+    printf("  microphone: %s (%s)\n", [device[@"name"] UTF8String], [device[@"id"] UTF8String]);
+  }
 }
 
 TEST(DSRChannelTest, ListsTheWindows) {
