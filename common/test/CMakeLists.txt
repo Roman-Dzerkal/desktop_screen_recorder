@@ -23,6 +23,10 @@ FetchContent_MakeAvailable(googletest)
 find_package(Threads REQUIRED)
 if(WIN32)
   set(DSR_PLATFORM_DIR "${DSR_COMMON_DIR}/../windows")
+elseif(APPLE)
+  # The headers of the macOS package's core target are in its src/.
+  set(DSR_PLATFORM_DIR
+    "${DSR_COMMON_DIR}/../macos/desktop_screen_recorder/Sources/desktop_screen_recorder_core")
 else()
   set(DSR_PLATFORM_DIR "${DSR_COMMON_DIR}/../linux")
 endif()

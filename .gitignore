@@ -38,3 +38,7 @@ Thumbs.db
 
 **/Flutter/ephemeral/
 **/Flutter/GeneratedPluginRegistrant.swift
+
+# Created by Xcode when it opens the Swift package of the macOS plugin
+/macos/desktop_screen_recorder/.swiftpm/
+/macos/desktop_screen_recorder/.build/
